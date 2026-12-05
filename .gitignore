@@ -1,0 +1,16 @@
+# Віртуальне оточення (створює uv)
+.venv/
+
+# Кеші Python та інструментів
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Збірка
+build/
+dist/
+*.egg-info/
+
+# Локальні секрети
+.env
