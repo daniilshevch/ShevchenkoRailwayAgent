@@ -1,0 +1,13 @@
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+tests/
+
+# Секрети не потрапляють в образ — у контейнер вони передаються через змінні оточення
+.env
