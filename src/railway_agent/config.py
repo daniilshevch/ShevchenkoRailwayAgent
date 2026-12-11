@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     # Відлагоджувальні ендпоінти /debug/... (сирі відповіді бекенду). У продакшні вимкнено.
     debug_endpoints: bool = False
 
+    # LLM у форматі "провайдер:модель", напр. "openai:gpt-5.4-mini" або "anthropic:claude-...".
+    # Зміна провайдера = інше значення тут + пакет langchain-<провайдер> + його ключ.
+    # Ключі тут НЕ зберігаються: кожен SDK сам читає свою змінну (OPENAI_API_KEY, ...).
+    model: str = "openai:gpt-5.4-mini"
+    # Скільки чекати відповіді LLM і скільки разів повторити запит при збої мережі / 429 / 5xx
+    model_timeout_seconds: float = 60.0
+    model_max_retries: int = 2
+
 
 @lru_cache
 def get_settings() -> Settings:
