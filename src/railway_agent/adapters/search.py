@@ -55,7 +55,10 @@ class CompactTrain(BaseModel):
     # is_cheapest / is_fastest з бекенду свідомо НЕ передаємо: там баг (рейс без вагонів
     # позначається найдешевшим і найшвидшим), а модель цим прапорцям повірила б.
     # Порівняти ціни й тривалість модель може сама. Повернути після виправлення в .NET.
-    # None — у рейсу ще немає призначених вагонів (інформації про місця немає взагалі)
+    # false — у рейсу немає вагонів, квитки не продаються. Явне поле, бо саму лише
+    # відсутність seats модель читала як «даних немає», а не «квитків немає».
+    on_sale: bool
+    # None (і поле не серіалізується) — коли on_sale=false
     seats: list[SeatType] | None = None
 
 
@@ -133,6 +136,7 @@ def compact_train(race: TrainRaceSearchResult, stations: StationResolver) -> Com
         arrival=_format_dt(race.trip_ending_station_arrival_time),
         duration=_format_duration(race.total_trip_duration),
         average_speed_kmh=round(race.average_speed_on_trip),
+        on_sale=bool(groups),
         seats=[_seat_type(name, s) for name, s in groups.items()] if groups else None,
     )
 

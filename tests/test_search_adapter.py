@@ -32,6 +32,7 @@ def test_train_fields(compact) -> None:
     assert train["route"] == "Чернівці → Ізмаїл"
     assert (train["departure"], train["arrival"]) == ("2026-02-02 23:39", "2026-02-03 06:21")
     assert train["duration"] == "6 год 42 хв"
+    assert train["on_sale"] is True
     assert "train_schedule" not in train  # розклад — окремим запитом
     # прапорці з бекенду помилкові (108SH без вагонів — "найдешевший"), моделі їх не даємо
     assert "is_cheapest" not in train and "is_fastest" not in train
@@ -51,6 +52,7 @@ def test_seats_are_grouped_and_merged(compact) -> None:
 def test_train_without_carriages_has_no_seats_key(compact) -> None:
     train = json.loads(compact.to_llm_json())["trains"][0]
     assert train["train_number"] == "108SH"
+    assert train["on_sale"] is False  # явно: квитки не продаються
     assert "seats" not in train  # null-поля не серіалізуються
 
 
