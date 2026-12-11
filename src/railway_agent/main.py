@@ -3,16 +3,38 @@
 Запуск локально:  uv run uvicorn railway_agent.main:app --reload --port 8000
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from railway_agent.api.debug import router as debug_router
 from railway_agent.api.health import router as health_router
-from railway_agent.config import get_settings
+from railway_agent.backend_client import BackendClient
+from railway_agent.config import Settings, get_settings
+from railway_agent.stations import StationResolver
 
 
-def create_app() -> FastAPI:
-    settings = get_settings()
-    app = FastAPI(title=settings.app_name)
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Що живе весь час роботи сервісу: створюється при старті, закривається при зупинці."""
+    settings: Settings = app.state.settings
+    app.state.backend_client = BackendClient.create(
+        settings.backend_base_url, settings.backend_timeout_seconds
+    )
+    app.state.station_resolver = StationResolver.from_package_data()
+    yield
+    await app.state.backend_client.aclose()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """settings можна передати явно (у тестах); інакше — з env-змінних."""
+    settings = settings or get_settings()
+    app = FastAPI(title=settings.app_name, root_path=settings.root_path, lifespan=lifespan)
+    app.state.settings = settings
     app.include_router(health_router)
+    if settings.debug_endpoints:
+        app.include_router(debug_router)
     return app
 
 

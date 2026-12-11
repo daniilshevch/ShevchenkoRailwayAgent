@@ -1,0 +1,95 @@
+"""Асинхронний клієнт .NET API.
+
+Один екземпляр на весь застосунок (створюється в lifespan у main.py): httpx.AsyncClient
+тримає пул з'єднань, і перевикористовувати його набагато дешевше, ніж створювати
+на кожен запит (аналог IHttpClientFactory у .NET).
+
+JWT користувача передається в кожен метод явно (token=...): агент діє рівно з правами
+користувача, і в клієнті немає глобального стану "поточного користувача".
+"""
+
+from datetime import date
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from pydantic import TypeAdapter
+
+from railway_agent.backend_client.errors import (
+    BackendAuthError,
+    BackendError,
+    BackendNotFoundError,
+    BackendUnavailableError,
+)
+from railway_agent.backend_client.models import TrainRaceSearchResult
+
+_SEARCH_RESULTS = TypeAdapter(list[TrainRaceSearchResult])
+
+
+def _segment(value: str) -> str:
+    """Екранує значення для частини шляху URL (назви станцій ідуть у шлях, а не в query)."""
+    return quote(value, safe="")
+
+
+class BackendClient:
+    def __init__(self, http: httpx.AsyncClient):
+        self._http = http
+
+    @classmethod
+    def create(cls, base_url: str, timeout_seconds: float) -> "BackendClient":
+        # trust_env=False: ігноруємо проксі та SSL-змінні хоста (HTTP_PROXY, SSLKEYLOGFILE...).
+        # Бекенд — внутрішній сервіс у docker-мережі, а SSLKEYLOGFILE від антивірусу
+        # на Windows взагалі валить процес (OPENSSL_Applink).
+        return cls(httpx.AsyncClient(base_url=base_url, timeout=timeout_seconds, trust_env=False))
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def search_trains(
+        self,
+        starting_station: str,
+        ending_station: str,
+        departure_date: date,
+        token: str | None = None,
+    ) -> list[TrainRaceSearchResult]:
+        """Рейси між станціями на дату, з цінами та вільними місцями за типами вагонів.
+
+        Станції — англійські назви з API ("Lviv", "Odesa-Holovna"), див. StationResolver.
+        Використовуємо варіант Without-Places: він без схем місць (у 5 разів менший)
+        і не містить персональних даних інших пасажирів.
+        Порожній список — поїздів на цю дату немає. Невідома станція -> BackendNotFoundError.
+        """
+        path = (
+            "/Client-API/TrainSearch/Search-Train-Routes-Between-Stations-With-Bookings-Without-Places"
+            f"/{_segment(starting_station)}/{_segment(ending_station)}"
+        )
+        data = await self._get(
+            path, params={"departure_date": departure_date.isoformat()}, token=token
+        )
+        return _SEARCH_RESULTS.validate_python(data)
+
+    async def _get(self, path: str, params: dict[str, str], token: str | None) -> Any:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            response = await self._http.get(path, params=params, headers=headers)
+        except httpx.TimeoutException as error:
+            raise BackendUnavailableError(f"Бекенд не відповів вчасно: {path}") from error
+        except httpx.TransportError as error:
+            raise BackendUnavailableError(f"Бекенд недоступний: {error}") from error
+
+        self._raise_for_status(response)
+        return response.json()
+
+    @staticmethod
+    def _raise_for_status(response: httpx.Response) -> None:
+        status = response.status_code
+        if status < 400:
+            return
+        detail = response.text.strip() or response.reason_phrase
+        if status == 404:
+            raise BackendNotFoundError(detail)
+        if status in (401, 403):
+            raise BackendAuthError(f"{status}: {detail}")
+        if status >= 500:
+            raise BackendUnavailableError(f"{status}: {detail}")
+        raise BackendError(f"{status}: {detail}")
