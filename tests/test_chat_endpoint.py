@@ -1,5 +1,6 @@
 """Тести POST /chat: модель — ScriptedModel, бекенд — MockTransport (dependency_overrides)."""
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -104,6 +105,65 @@ def test_invalid_requests_are_rejected(api, messages) -> None:
     response = client.post("/chat", json={"messages": messages})
     assert response.status_code == 422
     assert model.received == []  # до LLM не дійшло
+
+
+def parse_sse(raw: str) -> list[tuple[str, dict]]:
+    """Розбирає потік SSE на пари (event, data). Події розділені порожнім рядком."""
+    events = []
+    for block in raw.replace("\r\n", "\n").strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.split("\n") if ": " in line)
+        if "event" in fields:
+            events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+def test_stream_emits_tool_events_text_and_done(api, backend_requests) -> None:
+    client, _ = api
+    with client.stream(
+        "POST",
+        "/chat/stream",
+        json={"messages": [{"role": "user", "content": "Поїзди Львів - Одеса 2 лютого?"}]},
+        headers={"Authorization": "Bearer jwt-123"},
+    ) as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        events = parse_sse(response.read().decode("utf-8"))
+
+    kinds = [kind for kind, _ in events]
+    # спершу виклик і результат інструмента, потім текст шматками, наприкінці done
+    assert kinds[:2] == ["tool_call", "tool_result"]
+    assert kinds[-1] == "done"
+    assert set(kinds[2:-1]) == {"text"}
+
+    call, result = events[0][1], events[1][1]
+    assert call["tool"] == "search_trains" and call["args"]["from_station"] == "Львів"
+    assert result["id"] == call["id"] and '"to":"Одеса-Головна"' in result["preview"]
+    # фейкова модель стримить по словах — склеєні шматки дають повну відповідь
+    assert "".join(data["delta"] for kind, data in events if kind == "text") == "Є 8SH о 23:39."
+    assert events[-1][1]["usage"]["model_calls"] == 2
+    assert backend_requests[0].headers["Authorization"] == "Bearer jwt-123"
+
+
+def test_stream_validates_before_streaming(api) -> None:
+    client, model = api
+    response = client.post("/chat/stream", json={"messages": []})
+    assert response.status_code == 422
+    assert model.received == []
+
+
+def test_stream_reports_llm_failure_as_error_event() -> None:
+    class FailingModel(ScriptedModel):
+        def _generate(self, *args, **kwargs):
+            raise RuntimeError("rate limit")
+
+    app = create_app(Settings())
+    app.dependency_overrides[get_chat_model] = lambda: FailingModel(messages=iter([]), received=[])
+    with TestClient(app) as client:
+        response = client.post(
+            "/chat/stream", json={"messages": [{"role": "user", "content": "Привіт"}]}
+        )
+    events = parse_sse(response.text)
+    assert events == [("error", {"message": "Помилка LLM-провайдера: RuntimeError"})]
 
 
 def test_missing_llm_configuration_returns_503(monkeypatch) -> None:
