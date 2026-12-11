@@ -33,6 +33,8 @@ def test_train_fields(compact) -> None:
     assert (train["departure"], train["arrival"]) == ("2026-02-02 23:39", "2026-02-03 06:21")
     assert train["duration"] == "6 год 42 хв"
     assert "train_schedule" not in train  # розклад — окремим запитом
+    # прапорці з бекенду помилкові (108SH без вагонів — "найдешевший"), моделі їх не даємо
+    assert "is_cheapest" not in train and "is_fastest" not in train
 
 
 def test_seats_are_grouped_and_merged(compact) -> None:

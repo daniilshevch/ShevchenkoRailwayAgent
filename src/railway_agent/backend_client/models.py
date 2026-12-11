@@ -64,7 +64,7 @@ class TrainRaceSearchResult(BaseModel):
     full_route_starting_station_title: str
     full_route_ending_station_title: str
 
-    is_cheapest: bool  # увага: у бекенді відомий баг з цими прапорцями
+    is_cheapest: bool  # баг у бекенді: адаптер ці прапорці моделі поки не передає
     is_fastest: bool
 
     # Ключ — тип вагона ("Coupe", "SV", "Platskart"); порожньо, якщо у рейсу немає вагонів

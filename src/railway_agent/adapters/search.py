@@ -6,6 +6,7 @@
 - станції поїздки — однакові для всіх рейсів (це і є запит), тому винесені на верхній рівень;
 - *_ukrainian_title / english-назви — лишаємо одну назву, українську (зі словника);
 - null-поля — не серіалізуються зовсім (exclude_none);
+- is_cheapest / is_fastest — поки прибрані через баг у бекенді (див. CompactTrain);
 - статистика вагонів: якщо клас у типі один — лише його літера (carriage_class),
   бо цифри класу дублюють цифри типу; якщо класів кілька — список classes;
   min/max ціни зливаються в одну "price", якщо вони однакові.
@@ -51,8 +52,9 @@ class CompactTrain(BaseModel):
     arrival: str
     duration: str  # "6 год 42 хв"
     average_speed_kmh: int
-    is_cheapest: bool
-    is_fastest: bool
+    # is_cheapest / is_fastest з бекенду свідомо НЕ передаємо: там баг (рейс без вагонів
+    # позначається найдешевшим і найшвидшим), а модель цим прапорцям повірила б.
+    # Порівняти ціни й тривалість модель може сама. Повернути після виправлення в .NET.
     # None — у рейсу ще немає призначених вагонів (інформації про місця немає взагалі)
     seats: list[SeatType] | None = None
 
@@ -131,8 +133,6 @@ def compact_train(race: TrainRaceSearchResult, stations: StationResolver) -> Com
         arrival=_format_dt(race.trip_ending_station_arrival_time),
         duration=_format_duration(race.total_trip_duration),
         average_speed_kmh=round(race.average_speed_on_trip),
-        is_cheapest=race.is_cheapest,
-        is_fastest=race.is_fastest,
         seats=[_seat_type(name, s) for name, s in groups.items()] if groups else None,
     )
 
