@@ -8,11 +8,10 @@
 import json
 from datetime import date
 from pathlib import Path
-from typing import Any
 
 import httpx
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from fakes import ScriptedModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from railway_agent.agent import RECURSION_LIMIT, AgentContext, build_agent_graph
 from railway_agent.agent.prompts import build_system_prompt
@@ -20,19 +19,6 @@ from railway_agent.backend_client import BackendClient
 from railway_agent.stations import StationResolver
 
 FIXTURE = Path(__file__).parent / "fixtures" / "search_lviv_odesa_2026_02_02.json"
-
-
-class ScriptedModel(GenericFakeChatModel):
-    """Повертає заздалегідь задані відповіді по черзі й запам'ятовує, що отримала на вхід."""
-
-    received: list[list[BaseMessage]] = []
-
-    def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedModel":
-        return self  # схеми інструментів фейковій моделі не потрібні
-
-    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
-        self.received.append(list(messages))
-        return super()._generate(messages, *args, **kwargs)
 
 
 def make_context(token: str | None = None) -> tuple[AgentContext, list[httpx.Request]]:

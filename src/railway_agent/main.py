@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from railway_agent.api.chat import router as chat_router
 from railway_agent.api.debug import router as debug_router
 from railway_agent.api.health import router as health_router
 from railway_agent.backend_client import BackendClient
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=settings.app_name, root_path=settings.root_path, lifespan=lifespan)
     app.state.settings = settings
     app.include_router(health_router)
+    app.include_router(chat_router)
     if settings.debug_endpoints:
         app.include_router(debug_router)
     return app

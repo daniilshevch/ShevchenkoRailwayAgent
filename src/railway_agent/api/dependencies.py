@@ -5,12 +5,19 @@
 через app.dependency_overrides.
 """
 
-from fastapi import Request
-from langchain_core.language_models import BaseChatModel
+import logging
+from typing import Annotated
 
+from fastapi import Depends, HTTPException, Request
+from langchain_core.language_models import BaseChatModel
+from langgraph.graph.state import CompiledStateGraph
+
+from railway_agent.agent import build_agent_graph
 from railway_agent.backend_client import BackendClient
 from railway_agent.llm import create_chat_model
 from railway_agent.stations import StationResolver
+
+logger = logging.getLogger(__name__)
 
 
 def get_backend_client(request: Request) -> BackendClient:
@@ -29,8 +36,22 @@ def get_chat_model(request: Request) -> BaseChatModel:
     """
     state = request.app.state
     if getattr(state, "chat_model", None) is None:
-        state.chat_model = create_chat_model(state.settings)
+        try:
+            state.chat_model = create_chat_model(state.settings)
+        except Exception as error:  # тип помилки залежить від провайдера (немає ключа, пакета...)
+            logger.exception("Не вдалося створити чат-модель %s", state.settings.model)
+            raise HTTPException(503, f"LLM не налаштовано ({state.settings.model})") from error
     return state.chat_model
+
+
+def get_agent_graph(
+    request: Request, model: Annotated[BaseChatModel, Depends(get_chat_model)]
+) -> CompiledStateGraph:
+    """Граф компілюється один раз (ліниво, як і модель) і обслуговує всі запити."""
+    state = request.app.state
+    if getattr(state, "agent_graph", None) is None:
+        state.agent_graph = build_agent_graph(model)
+    return state.agent_graph
 
 
 def get_bearer_token(request: Request) -> str | None:
