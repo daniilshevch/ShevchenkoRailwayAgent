@@ -14,8 +14,12 @@ thread_id продовжує той самий стан: клієнт надси
 і сюди природно лягають наступні кроки (підтвердження покупки, guardrails).
 """
 
+import json
+import logging
+
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -24,6 +28,8 @@ from langgraph.prebuilt import ToolNode
 from railway_agent.agent.context import AgentContext
 from railway_agent.agent.prompts import build_system_prompt
 from railway_agent.agent.tools import TOOLS
+
+logger = logging.getLogger(__name__)
 
 AGENT_NODE = "agent"
 TOOLS_NODE = "tools"
@@ -72,6 +78,35 @@ def history_for_model(
     return recent
 
 
+def _log_model_call(
+    model_name: str, system: str, history: list[BaseMessage], tools_chars: int, response: AIMessage
+) -> None:
+    """Куди йдуть токени: склад контексту (у символах) + реальні токени від провайдера.
+
+    Символи — не токени (кирилиця «дорожча» за латиницю), але пропорції показують,
+    що саме роздуває запит. Тексти повідомлень у лог не пишемо — лише розміри.
+    """
+    tool_chars = sum(len(str(m.content)) for m in history if isinstance(m, ToolMessage))
+    other_chars = sum(len(str(m.content)) for m in history if not isinstance(m, ToolMessage))
+    usage = response.usage_metadata or {}
+    cached = (usage.get("input_token_details") or {}).get("cache_read", 0)
+    logger.info(
+        "LLM %s: %d повідомл. | символи: промпт %d, схеми інструментів %d, "
+        "результати інструментів %d, решта історії %d | токени: вхід %s (кеш %s), вихід %s | "
+        "виклики: %s",
+        model_name,
+        len(history),
+        len(system),
+        tools_chars,
+        tool_chars,
+        other_chars,
+        usage.get("input_tokens", "?"),
+        cached,
+        usage.get("output_tokens", "?"),
+        ", ".join(call["name"] for call in response.tool_calls) or "—",
+    )
+
+
 def build_agent_graph(
     model: BaseChatModel, checkpointer: BaseCheckpointSaver | None = None
 ) -> CompiledStateGraph:
@@ -82,11 +117,17 @@ def build_agent_graph(
     # bind_tools додає до кожного запиту в API схеми інструментів:
     # модель бачить, які інструменти є, і може попросити їх викликати
     model_with_tools = model.bind_tools(TOOLS)
+    model_name = getattr(model, "model_name", None) or type(model).__name__
+    # Схеми інструментів (описи + аргументи) йдуть у КОЖЕН запит — рахуємо їх розмір один раз
+    tools_chars = sum(len(json.dumps(convert_to_openai_tool(t), ensure_ascii=False)) for t in TOOLS)
 
     async def call_model(state: MessagesState) -> dict:
         # Системний промпт не зберігаємо в стані, а додаємо щоразу: у ньому сьогоднішня дата
-        messages = [SystemMessage(build_system_prompt()), *history_for_model(state["messages"])]
-        response = await model_with_tools.ainvoke(messages)
+        system = build_system_prompt()
+        history = history_for_model(state["messages"])
+        response = await model_with_tools.ainvoke([SystemMessage(system), *history])
+        if isinstance(response, AIMessage):
+            _log_model_call(model_name, system, history, tools_chars, response)
         return {"messages": [response]}
 
     def route_after_model(state: MessagesState) -> str:

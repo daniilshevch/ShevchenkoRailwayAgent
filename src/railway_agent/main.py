@@ -3,6 +3,7 @@
 Запуск локально:  uv run uvicorn railway_agent.main:app --reload --port 8000
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,21 @@ from railway_agent.api.health import router as health_router
 from railway_agent.backend_client import BackendClient
 from railway_agent.config import Settings, get_settings
 from railway_agent.stations import StationResolver
+
+
+def _configure_logging() -> None:
+    """INFO-логи нашого пакета (напр. витрата токенів) — у stdout контейнера.
+
+    Uvicorn налаштовує лише власні логери, тож без цього logger.info з railway_agent
+    нікуди б не виводився (за замовчуванням Python показує тільки WARNING і вище).
+    """
+    package_logger = logging.getLogger("railway_agent")
+    if not package_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        package_logger.addHandler(handler)
+        package_logger.setLevel(logging.INFO)
+        package_logger.propagate = False
 
 
 @asynccontextmanager
@@ -32,6 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """settings можна передати явно (у тестах); інакше — з env-змінних."""
     settings = settings or get_settings()
+    _configure_logging()
     app = FastAPI(title=settings.app_name, root_path=settings.root_path, lifespan=lifespan)
     app.state.settings = settings
     # Пам'ять розмов (стан графа за thread_id). Поки що в пам'яті процесу: після

@@ -76,6 +76,8 @@ class ToolStep(BaseModel):
 
 class TokenUsage(BaseModel):
     input_tokens: int = 0
+    # з них узято з кешу провайдера (OpenAI кешує однаковий початок запиту — він дешевший)
+    cached_input_tokens: int = 0
     output_tokens: int = 0
     model_calls: int = 0
 
@@ -84,6 +86,19 @@ class TokenUsage(BaseModel):
         if message.usage_metadata:
             self.input_tokens += message.usage_metadata.get("input_tokens", 0)
             self.output_tokens += message.usage_metadata.get("output_tokens", 0)
+            details = message.usage_metadata.get("input_token_details") or {}
+            self.cached_input_tokens += details.get("cache_read", 0)
+
+    def log(self, thread_id: UUID) -> None:
+        """Підсумок однієї відповіді (деталі кожного виклику моделі — у логах графа)."""
+        logger.info(
+            "Відповідь у розмові %s: викликів моделі %d, токени: вхід %d (кеш %d), вихід %d",
+            str(thread_id)[:8],
+            self.model_calls,
+            self.input_tokens,
+            self.cached_input_tokens,
+            self.output_tokens,
+        )
 
 
 class ChatResponse(BaseModel):
@@ -168,6 +183,7 @@ async def chat(
     for message in new_messages:
         if isinstance(message, AIMessage):
             usage.add(message)
+    usage.log(thread_id)
     return ChatResponse(
         thread_id=thread_id,
         answer=str(result["messages"][-1].content),
@@ -259,4 +275,5 @@ async def chat_stream(
         yield ServerSentEvent(event="error", data={"message": message})
         return
 
+    usage.log(thread_id)
     yield ServerSentEvent(event="done", data={"usage": usage.model_dump()})

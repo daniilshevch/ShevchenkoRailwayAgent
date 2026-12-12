@@ -79,6 +79,7 @@ def test_chat_returns_answer_steps_and_usage(api, backend_requests) -> None:
     assert '"to":"Одеса-Головна"' in body["steps"][0]["result_preview"]
     assert body["steps"][0]["ui"]["type"] == "train_cards"
     assert body["usage"]["model_calls"] == 2
+    assert body["usage"]["cached_input_tokens"] == 0  # фейкова модель кешу не має
     # JWT із запиту до агента дійшов до .NET API
     assert backend_requests[0].headers["Authorization"] == "Bearer jwt-123"
 
