@@ -7,7 +7,9 @@
 """
 
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,11 +29,23 @@ class Settings(BaseSettings):
 
     # LLM у форматі "провайдер:модель", напр. "openai:gpt-5.4-mini" або "anthropic:claude-...".
     # Зміна провайдера = інше значення тут + пакет langchain-<провайдер> + його ключ.
-    # Ключі тут НЕ зберігаються: кожен SDK сам читає свою змінну (OPENAI_API_KEY, ...).
+    # Ключі тут НЕ зберігаються: кожен SDK сам читає свою змінну
+    # (OPENAI_API_KEY, GOOGLE_API_KEY, ...).
     model: str = "openai:gpt-5.4-mini"
     # Скільки чекати відповіді LLM і скільки разів повторити запит при збої мережі / 429 / 5xx
     model_timeout_seconds: float = 60.0
     model_max_retries: int = 2
+    # Скільки моделі «думати» перед відповіддю (reasoning_effort — спільна назва в LangChain
+    # для OpenAI gpt-5.x і Gemini 3+). None — як за замовчуванням у провайдера.
+    # Gemini 3.5 Flash за замовчуванням думає довго: ~22 с на простий виклик пошуку проти
+    # ~3 с з "low". Агенту глибокі роздуми не потрібні: дані дають інструменти.
+    model_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+
+    @field_validator("model_reasoning_effort", mode="before")
+    @classmethod
+    def _empty_is_default(cls, value: object) -> object:
+        # docker compose передає незадану змінну як порожній рядок
+        return value or None
 
 
 @lru_cache

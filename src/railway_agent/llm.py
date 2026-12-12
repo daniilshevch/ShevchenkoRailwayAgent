@@ -14,8 +14,12 @@ from railway_agent.config import Settings
 
 def create_chat_model(settings: Settings) -> BaseChatModel:
     """Кидає помилку провайдера, якщо немає ключа (напр. OPENAI_API_KEY) або пакета."""
+    extra = {}
+    if settings.model_reasoning_effort:
+        extra["reasoning_effort"] = settings.model_reasoning_effort
     return init_chat_model(
         settings.model,
         timeout=settings.model_timeout_seconds,
         max_retries=settings.model_max_retries,
+        **extra,
     )
