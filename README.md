@@ -6,7 +6,8 @@ AI-помічник для системи продажу залізничних 
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
-![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1C3C3C?logo=langchain)
+![LangChain](https://img.shields.io/badge/LangChain-1.x-1C3C3C?logo=langchain)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1C3C3C?logo=langgraph)
 ![OpenAI](https://img.shields.io/badge/OpenAI-gpt--5.4--mini-412991?logo=openai)
 ![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4?logo=googlegemini&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
