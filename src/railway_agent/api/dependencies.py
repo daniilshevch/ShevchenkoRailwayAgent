@@ -50,7 +50,7 @@ def get_agent_graph(
     """Граф компілюється один раз (ліниво, як і модель) і обслуговує всі запити."""
     state = request.app.state
     if getattr(state, "agent_graph", None) is None:
-        state.agent_graph = build_agent_graph(model)
+        state.agent_graph = build_agent_graph(model, state.checkpointer)
     return state.agent_graph
 
 

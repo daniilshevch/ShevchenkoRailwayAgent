@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from langgraph.checkpoint.memory import InMemorySaver
 
 from railway_agent.api.chat import router as chat_router
 from railway_agent.api.debug import router as debug_router
@@ -33,6 +34,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(title=settings.app_name, root_path=settings.root_path, lifespan=lifespan)
     app.state.settings = settings
+    # Пам'ять розмов (стан графа за thread_id). Поки що в пам'яті процесу: після
+    # перезапуску розмови зникають. Заміна на Postgres — лише в цьому рядку.
+    app.state.checkpointer = InMemorySaver()
     app.include_router(health_router)
     app.include_router(chat_router)
     if settings.debug_endpoints:

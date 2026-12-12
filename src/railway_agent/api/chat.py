@@ -1,7 +1,8 @@
 """Розмова з агентом: POST /chat (відповідь цілком) і POST /chat/stream (SSE-потік).
 
-Історію розмови зберігає клієнт і надсилає щоразу повністю (stateless-сервер).
-Пізніше її замінить LangGraph checkpointer з thread_id.
+Історію розмови зберігає СЕРВЕР (LangGraph checkpointer) під thread_id. Клієнт надсилає
+лише нове повідомлення і thread_id; для першого повідомлення thread_id не потрібен —
+сервер створить нову розмову й поверне її id (у відповіді /chat або першою подією стріму).
 
 /chat зручний для Swagger і тестів: відповідь, кроки агента (інструменти) і токени.
 /chat/stream — для фронтенду: текст з'являється по мірі генерації, а виклики
@@ -10,7 +11,8 @@
 
 import logging
 from collections.abc import AsyncIterator
-from typing import Annotated, Literal
+from typing import Annotated
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -23,7 +25,7 @@ from langchain_core.messages import (
 )
 from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from railway_agent.agent import RECURSION_LIMIT, AgentContext
 from railway_agent.agent.graph import AGENT_NODE
@@ -39,8 +41,8 @@ from railway_agent.stations import StationResolver
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
 
-# Обмеження на вхід: захист від випадково (чи навмисно) величезних запитів до LLM
-MAX_MESSAGES = 40
+# Обмеження на вхід: захист від випадково (чи навмисно) величезних запитів до LLM.
+# Довжину історії обмежує вікно в графі (HISTORY_WINDOW).
 MAX_MESSAGE_CHARS = 4000
 PREVIEW_CHARS = 300
 
@@ -52,36 +54,23 @@ Stations = Annotated[StationResolver, Depends(get_station_resolver)]
 Token = Annotated[str | None, Depends(get_bearer_token)]
 
 
-class ChatMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
-
-
 class ChatRequest(BaseModel):
-    """Уся розмова: попередні репліки + нове повідомлення користувача останнім."""
+    """Нове повідомлення користувача в розмові thread_id (без thread_id — нова розмова)."""
 
-    messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
+    # UUID, а не довільний рядок: id генерує сервер, вгадати чужий практично неможливо
+    thread_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
 
     model_config = {
-        "json_schema_extra": {
-            "examples": [
-                {"messages": [{"role": "user", "content": "Поїзди Львів - Одеса 2 лютого 2026?"}]}
-            ]
-        }
+        "json_schema_extra": {"examples": [{"message": "Поїзди Львів - Одеса 2 лютого 2026?"}]}
     }
-
-    @field_validator("messages")
-    @classmethod
-    def last_message_is_from_user(cls, messages: list[ChatMessage]) -> list[ChatMessage]:
-        if messages[-1].role != "user":
-            raise ValueError("останнє повідомлення має бути від користувача")
-        return messages
 
 
 class ToolStep(BaseModel):
     tool: str
     args: dict
     result_preview: str  # початок того, що інструмент повернув моделі
+    ui: dict | None = None  # дані для UI (artifact), напр. картки поїздів; моделі не надсилались
 
 
 class TokenUsage(BaseModel):
@@ -97,22 +86,42 @@ class TokenUsage(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    thread_id: UUID  # передати в наступному запиті, щоб продовжити розмову
     answer: str
-    steps: list[ToolStep]
+    steps: list[ToolStep]  # кроки лише цієї відповіді
     usage: TokenUsage
-
-
-def _to_langchain(message: ChatMessage) -> BaseMessage:
-    return HumanMessage(message.content) if message.role == "user" else AIMessage(message.content)
 
 
 def _prepare(
     request: ChatRequest, backend: BackendClient, stations: StationResolver, token: str | None
-) -> tuple[dict, AgentContext, dict]:
-    """Вхід графа, контекст запиту і конфіг запуску — однакові для обох ендпоінтів."""
-    graph_input = {"messages": [_to_langchain(m) for m in request.messages]}
+) -> tuple[UUID, dict, AgentContext, dict]:
+    """thread_id, вхід графа, контекст запиту і конфіг запуску — спільне для обох ендпоінтів.
+
+    Вхід — лише нове повідомлення: checkpointer сам підставить попередній стан розмови.
+    JWT іде в context (на один запит), а не в стан: у збереженій історії токенів немає.
+    """
+    thread_id = request.thread_id or uuid4()
+    graph_input = {"messages": [HumanMessage(request.message)]}
     context = AgentContext(backend=backend, stations=stations, token=token)
-    return graph_input, context, {"recursion_limit": RECURSION_LIMIT}
+    config = {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": str(thread_id)}}
+    return thread_id, graph_input, context, config
+
+
+def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Повідомлення поточної відповіді: усе після останньої репліки користувача."""
+    for index in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[index], HumanMessage):
+            return messages[index + 1 :]
+    return messages
+
+
+def _ui_artifact(message: ToolMessage) -> tuple[str, dict] | None:
+    """artifact інструмента у вигляді {"type": ..., ...дані} -> (тип, дані); інакше None."""
+    artifact = message.artifact
+    if isinstance(artifact, dict) and isinstance(artifact.get("type"), str):
+        payload = {key: value for key, value in artifact.items() if key != "type"}
+        return artifact["type"], payload
+    return None
 
 
 def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
@@ -124,7 +133,10 @@ def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
             for call in message.tool_calls:
                 result = results.get(call["id"])
                 preview = str(result.content)[:PREVIEW_CHARS] if result else ""
-                steps.append(ToolStep(tool=call["name"], args=call["args"], result_preview=preview))
+                ui = result.artifact if result and isinstance(result.artifact, dict) else None
+                steps.append(
+                    ToolStep(tool=call["name"], args=call["args"], result_preview=preview, ui=ui)
+                )
     return steps
 
 
@@ -132,8 +144,8 @@ def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
 async def chat(
     request: ChatRequest, graph: Graph, backend: Backend, stations: Stations, token: Token
 ) -> ChatResponse:
-    """Надіслати агенту розмову й отримати його відповідь цілком."""
-    graph_input, context, config = _prepare(request, backend, stations, token)
+    """Надіслати агенту повідомлення й отримати його відповідь цілком."""
+    thread_id, graph_input, context, config = _prepare(request, backend, stations, token)
     try:
         result = await graph.ainvoke(graph_input, context=context, config=config)
     except GraphRecursionError as error:
@@ -143,12 +155,14 @@ async def chat(
         logger.exception("Помилка під час роботи агента")
         raise HTTPException(502, f"Помилка LLM-провайдера: {type(error).__name__}") from error
 
-    new_messages = result["messages"][len(graph_input["messages"]) :]
+    # result["messages"] — уся розмова з пам'яті; кроки й токени рахуємо лише для цієї відповіді
+    new_messages = _current_turn(result["messages"])
     usage = TokenUsage()
     for message in new_messages:
         if isinstance(message, AIMessage):
             usage.add(message)
     return ChatResponse(
+        thread_id=thread_id,
         answer=str(result["messages"][-1].content),
         steps=_collect_steps(new_messages),
         usage=usage,
@@ -161,8 +175,10 @@ async def chat_stream(
 ) -> AsyncIterator[ServerSentEvent]:
     """Те саме, що /chat, але відповідь — потік SSE-подій:
 
+    - `thread`      {thread_id} — завжди першою: id розмови для наступних запитів;
     - `tool_call`   {id, tool, args} — агент вирішив викликати інструмент;
     - `tool_result` {id, tool, preview} — інструмент відпрацював;
+    - `train_cards` {id, trains} — дані для карток поїздів (моделі не надсилаються);
     - `text`        {delta} — черговий шматок тексту відповіді;
     - `done`        {usage} — відповідь завершено;
     - `error`       {message} — збій посеред відповіді (HTTP-статус уже 200, тому подією).
@@ -170,7 +186,9 @@ async def chat_stream(
     Помилки валідації та відсутність LLM повертаються звичайними 422 / 503,
     бо перевіряються ДО початку потоку.
     """
-    graph_input, context, config = _prepare(request, backend, stations, token)
+    thread_id, graph_input, context, config = _prepare(request, backend, stations, token)
+    # Першою подією, ще до моделі: навіть якщо далі буде збій, клієнт знає id розмови
+    yield ServerSentEvent(event="thread", data={"thread_id": str(thread_id)})
     usage = TokenUsage()
     try:
         # Два режими одночасно: "messages" — токени моделі по мірі генерації,
@@ -208,6 +226,14 @@ async def chat_stream(
                                 "preview": str(message.content)[:PREVIEW_CHARS],
                             },
                         )
+                        # Дані для UI (artifact інструмента): тип стає назвою події,
+                        # напр. {"type": "train_cards", "trains": [...]} -> event: train_cards
+                        ui = _ui_artifact(message)
+                        if ui:
+                            event_type, payload = ui
+                            yield ServerSentEvent(
+                                event=event_type, data={"id": message.tool_call_id, **payload}
+                            )
     except GraphRecursionError as error:
         logger.warning("Агент перевищив ліміт кроків: %s", error)
         yield ServerSentEvent(event="error", data={"message": RECURSION_ERROR_TEXT})

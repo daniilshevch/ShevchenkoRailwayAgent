@@ -14,6 +14,7 @@ from fakes import ScriptedModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from railway_agent.agent import RECURSION_LIMIT, AgentContext, build_agent_graph
+from railway_agent.agent.graph import history_for_model
 from railway_agent.agent.prompts import build_system_prompt
 from railway_agent.backend_client import BackendClient
 from railway_agent.stations import StationResolver
@@ -63,6 +64,9 @@ async def test_tool_call_cycle_ends_with_final_answer() -> None:
     tool_message = result["messages"][2]
     assert isinstance(tool_message, ToolMessage) and tool_message.tool_call_id == "call_1"
     assert json.loads(tool_message.content)["to"] == "Одеса-Головна"
+    # картки лежать в artifact: їх отримає фронтенд, а не модель
+    assert tool_message.artifact["type"] == "train_cards"
+    assert "seat_types" not in model.received[1][-1].content
     assert result["messages"][-1].content == "Є поїзд 8SH о 23:39."
 
     # інструмент отримав контекст запиту: JWT дійшов до бекенду
@@ -99,3 +103,32 @@ async def test_system_prompt_is_sent_first_but_not_stored_in_state() -> None:
 def test_system_prompt_contains_today_in_kyiv_words() -> None:
     prompt = build_system_prompt(date(2026, 12, 11))
     assert "11 грудня 2026, п'ятниця (2026-12-11)" in prompt
+
+
+def test_history_drops_tool_calls_without_result() -> None:
+    """Відповідь зупинили між викликом інструмента і результатом: такий виклик прибираємо."""
+    call = {"name": "search_trains", "args": {}, "id": "call_1"}
+    history = [
+        HumanMessage("Поїзди Львів - Одеса?"),
+        AIMessage(content="", tool_calls=[call]),  # результату немає — зупинено
+        HumanMessage("А на завтра?"),
+    ]
+    assert [type(m).__name__ for m in history_for_model(history)] == [
+        "HumanMessage",
+        "HumanMessage",
+    ]
+
+
+def test_history_window_starts_with_user_message() -> None:
+    call = {"name": "search_trains", "args": {}, "id": "call_1"}
+    history = [
+        HumanMessage("Поїзди Львів - Одеса?"),
+        AIMessage(content="", tool_calls=[call]),
+        ToolMessage("{}", tool_call_id="call_1"),
+        AIMessage("Є 2 поїзди."),
+        HumanMessage("Дякую"),
+        AIMessage("Будь ласка!"),
+    ]
+    # вікно з 4 останніх почалося б з ToolMessage без свого виклику — обрізаємо до репліки
+    assert history_for_model(history, window=4) == history[4:]
+    assert history_for_model(history, window=10) == history

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-from railway_agent.agent import AgentContext, search_trains, search_trains_for_llm
+from railway_agent.agent import AgentContext, run_search_trains, search_trains
 from railway_agent.backend_client import BackendClient
 from railway_agent.stations import StationResolver
 
@@ -29,6 +29,37 @@ def fixture_response(request: httpx.Request) -> httpx.Response:
 
 def must_not_call(request: httpx.Request) -> httpx.Response:
     raise AssertionError(f"бекенд не мав викликатися: {request.url}")
+
+
+async def search_trains_for_llm(ctx: AgentContext, *args) -> str:
+    """Лише текст для моделі. Для помилок карток бути не повинно — перевіряємо заодно."""
+    output = await run_search_trains(ctx, *args)
+    if not output.text.startswith("{"):
+        assert output.ui is None
+    return output.text
+
+
+async def test_cards_for_ui_are_returned_separately() -> None:
+    output = await run_search_trains(make_ctx(fixture_response), "Львів", "Одеса", DAY)
+
+    assert output.ui["type"] == "train_cards"
+    no_carriages, with_carriages = output.ui["trains"]
+    assert no_carriages["train_number"] == "108SH"
+    assert (no_carriages["on_sale"], no_carriages["price_from"]) == (False, None)
+    assert with_carriages["from_station"] == {"english": "Lviv", "ukrainian": "Львів"}
+    assert with_carriages["to_station"]["english"] == "Odesa-Holovna"
+    assert (with_carriages["departure_time"], with_carriages["arrival_time"]) == ("23:39", "06:21")
+    assert with_carriages["arrival_next_day"] is True
+    assert (with_carriages["free_places"], with_carriages["price_from"]) == (255 + 14, 621)
+    coupe, sv = with_carriages["seat_types"]
+    assert (coupe["carriage_type"], coupe["free"], coupe["price_from"]) == ("Купе", 255, 621)
+    assert (sv["carriage_type"], sv["free"], sv["price_from"]) == ("СВ", 14, 3313)
+    # розбивка за класами — для кнопок «Клас A/B/C» на картці
+    assert sum(c["free"] for c in coupe["classes"]) == 255
+    assert min(c["price_from"] for c in coupe["classes"]) == 621
+    assert with_carriages["train_class"]
+    # картки — лише для UI: у тексті для моделі їхніх полів немає
+    assert "search_date" not in output.text and "seat_types" not in output.text
 
 
 async def test_returns_compact_json_and_forwards_token() -> None:

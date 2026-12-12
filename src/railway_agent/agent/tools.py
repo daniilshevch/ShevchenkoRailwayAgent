@@ -1,23 +1,29 @@
 """Інструменти агента.
 
 Кожен інструмент складається з двох частин:
-- ядро (`*_for_llm`) — звичайна async-функція без LangChain: резолвер -> клієнт -> адаптер.
-  Повертає ТЕКСТ для моделі. Очікувані помилки (невідома станція, бекенд недоступний)
-  теж стають текстом з підказкою, що робити далі, — модель має пояснити це людині
-  або перепитати, а не "впасти";
+- ядро (`run_*`) — звичайна async-функція без LangChain: резолвер -> клієнт -> адаптер.
+  Повертає ToolOutput: ТЕКСТ для моделі + (необов'язково) дані для UI.
+  Очікувані помилки (невідома станція, бекенд недоступний) теж стають текстом
+  з підказкою, що робити далі, — модель має пояснити це людині або перепитати;
 - обгортка `@tool` — опис і схема аргументів для моделі + отримання контексту запиту.
+
+response_format="content_and_artifact": інструмент повертає пару (content, artifact).
+content потрапляє до моделі (ToolMessage.content), artifact лише зберігається
+в ToolMessage.artifact — модель його НЕ бачить, а стрім віддає його фронтенду (картки).
 
 Опис інструмента (docstring обгортки) і описи аргументів (Field(description=...))
 модель читає, щоб вирішити, коли і як його викликати, — це фактично частина промпта.
 """
 
+from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from railway_agent.adapters import compact_search
+from railway_agent.adapters import compact_search, train_cards
 from railway_agent.agent.context import AgentContext
 from railway_agent.backend_client import (
     BackendAuthError,
@@ -27,10 +33,16 @@ from railway_agent.backend_client import (
 from railway_agent.stations import AmbiguousStationError, StationNotResolvedError
 
 
-async def search_trains_for_llm(
+@dataclass(frozen=True)
+class ToolOutput:
+    text: str  # для моделі
+    ui: dict[str, Any] | None = None  # для фронтенду (artifact); None — показувати нічого
+
+
+async def run_search_trains(
     ctx: AgentContext, from_station: str, to_station: str, departure_date: date
-) -> str:
-    """Пошук поїздів -> компактний JSON або текстове пояснення, чому результату немає."""
+) -> ToolOutput:
+    """Пошук поїздів -> компактний JSON + картки, або текстове пояснення, чому результату немає."""
     try:
         start = ctx.stations.resolve(from_station)
         end = ctx.stations.resolve(to_station)
@@ -39,40 +51,48 @@ async def search_trains_for_llm(
             hint = f"Схожі назви: {', '.join(error.suggestions)}. Уточни в користувача, яку саме."
         else:
             hint = "Схожих назв немає. Попроси користувача уточнити назву станції."
-        return f"Станцію «{error.query}» не знайдено в довіднику. {hint}"
+        return ToolOutput(f"Станцію «{error.query}» не знайдено в довіднику. {hint}")
     except AmbiguousStationError as error:
         names = ", ".join(c.ukrainian for c in error.candidates)
-        return (
+        return ToolOutput(
             f"Назві «{error.query}» відповідає кілька станцій: {names}. "
             "Запитай користувача, яку саме він має на увазі."
         )
 
     if start == end:
-        return f"Станції відправлення й прибуття однакові ({start.ukrainian}). Уточни маршрут."
+        return ToolOutput(
+            f"Станції відправлення й прибуття однакові ({start.ukrainian}). Уточни маршрут."
+        )
 
     try:
         races = await ctx.backend.search_trains(
             start.english, end.english, departure_date, ctx.token
         )
     except BackendNotFoundError:
-        return (
+        return ToolOutput(
             f"Система бронювання не знає станцію «{start.ukrainian}» або «{end.ukrainian}». "
             "Повідом користувача, що пошук за цим маршрутом зараз неможливий."
         )
     except BackendAuthError:
-        return "Система бронювання відхилила запит через авторизацію. Попроси користувача увійти."
+        return ToolOutput(
+            "Система бронювання відхилила запит через авторизацію. Попроси користувача увійти."
+        )
     except BackendError:
-        return (
+        return ToolOutput(
             "Система бронювання тимчасово недоступна. Не вигадуй розклад і ціни: "
             "повідом користувача і запропонуй спробувати пізніше."
         )
 
     if not races:
-        return (
+        return ToolOutput(
             f"Поїздів {start.ukrainian} → {end.ukrainian} на {departure_date.isoformat()} немає."
         )
-    compact = compact_search(races, start.english, end.english, departure_date, ctx.stations)
-    return compact.to_llm_json()
+    args = (races, start.english, end.english, departure_date, ctx.stations)
+    cards = [card.model_dump(mode="json") for card in train_cards(*args)]
+    return ToolOutput(
+        text=compact_search(*args).to_llm_json(),
+        ui={"type": "train_cards", "trains": cards},
+    )
 
 
 class SearchTrainsArgs(BaseModel):
@@ -83,13 +103,13 @@ class SearchTrainsArgs(BaseModel):
     departure_date: date = Field(description="Дата відправлення у форматі YYYY-MM-DD")
 
 
-@tool("search_trains", args_schema=SearchTrainsArgs)
+@tool("search_trains", args_schema=SearchTrainsArgs, response_format="content_and_artifact")
 async def search_trains(
     from_station: str,
     to_station: str,
     departure_date: date,
     runtime: ToolRuntime[AgentContext],
-) -> str:
+) -> tuple[str, dict[str, Any] | None]:
     """Шукає поїзди між двома станціями на конкретну дату: час, тривалість, вільні місця й ціни.
 
     Назви станцій передавай у називному відмінку («зі Львова» -> «Львів»), без власних
@@ -113,7 +133,8 @@ async def search_trains(
 
     Якщо замість JSON прийшов текст — це пояснення, чому результату немає, і що робити далі.
     """
-    return await search_trains_for_llm(runtime.context, from_station, to_station, departure_date)
+    output = await run_search_trains(runtime.context, from_station, to_station, departure_date)
+    return output.text, output.ui
 
 
 TOOLS = [search_trains]
