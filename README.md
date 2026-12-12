@@ -1,0 +1,357 @@
+# Shevchenko Railway — AI Agent
+
+**Українська** · [English](#english)
+
+AI-помічник для системи продажу залізничних квитків **Shevchenko Railway**. Відповідає на питання про поїзди природною мовою (насамперед українською), викликає справжнє API бронювання через інструменти і стримить відповідь у веб-чат разом з UI-картками (поїзди, розклад).
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1C3C3C?logo=langchain)
+![OpenAI](https://img.shields.io/badge/OpenAI-gpt--5.4--mini-412991?logo=openai)
+![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4?logo=googlegemini&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+
+> Бекенд (.NET): [ShevchenkoRailwayBackEnd](https://github.com/daniilshevch/ShevchenkoRailwayBackEnd) · Фронтенд (React + Vite): [ShevchenkoRailwayFrontEnd](https://github.com/daniilshevch/ShevchenkoRailwayFrontEnd)
+
+> Статус: робочий прототип, розвивається поетапно. README доповнюється разом з проєктом.
+
+<!-- TODO: скріншоти чату (картки поїздів, картка розкладу, чипи інструментів) -->
+
+---
+
+## Зміст
+
+- [Можливості](#можливості)
+- [Технології](#технології)
+- [Архітектура](#архітектура)
+- [Інструменти](#інструменти)
+- [API](#api)
+- [Конфігурація](#конфігурація)
+- [Запуск](#запуск)
+- [Тести](#тести)
+- [Структура проєкту](#структура-проєкту)
+- [Обмеження і плани](#обмеження-і-плани)
+
+---
+
+## Можливості
+
+- **Пошук поїздів** між станціями на дату: час, тривалість, вільні місця і ціни за типом і класом вагона.
+- **Розклад поїзда**: усі зупинки з прибуттям, відправленням, стоянкою і кілометражем; ділянка пасажира виділена.
+- **Пам'ять розмови**: на уточнення («а який найдешевший у купе?») агент відповідає з попередніх результатів, без повторного пошуку.
+- **Пояснює, а не переписує**: дані показують UI-картки, модель додає короткий коментар і відповідає на конкретні питання.
+
+Приклад діалогу:
+
+```
+Користувач: Поїзди Одеса → Львів на 12 грудня
+Агент:      [search_trains] → 5 карток поїздів + «Найшвидші — 107Ш і 7Ш (6 год 42 хв), найдешевший — 21Ш (від 155 грн).»
+Користувач: Які зупинки у 8Ш?
+Агент:      [get_train_schedule] → «Поїзда 8Ш на цю дату немає. Є: 21Ш, 29Ш, 2К, 107Ш, 7Ш.»
+Користувач: А у 21Ш?
+Агент:      [get_train_schedule] → картка розкладу + «15 зупинок, найдовші стоянки — Тернопіль (17 хв) і Жмеринка (15 хв).»
+```
+
+---
+
+## Технології
+
+| Шар | Технології |
+|---|---|
+| API | FastAPI, Server-Sent Events, Pydantic, pydantic-settings |
+| Агент | LangGraph (`StateGraph`, `ToolNode`, checkpointer), LangChain tools |
+| LLM | `init_chat_model`: OpenAI (gpt-5.4-mini за замовчуванням), Google Gemini |
+| Інтеграція | async httpx-клієнт .NET API; JWT користувача передається далі |
+| Розробка | uv, pytest + pytest-asyncio, ruff |
+| Запуск | Docker (multi-stage, uv), Docker Compose, nginx (`/agent/`) |
+
+---
+
+## Архітектура
+
+```mermaid
+flowchart LR
+    UI["React-віджет чату"] -- "POST /chat/stream (SSE)" --> API["FastAPI"]
+    API --> G["LangGraph-агент"]
+    G <--> LLM["LLM (OpenAI / Gemini)"]
+    G --> T["Інструменти"]
+    T --> R["Резолвер станцій"]
+    T --> C["Клієнт бекенду (httpx)"]
+    C --> NET[".NET API"]
+    G <--> M[("Checkpointer: пам'ять розмови")]
+```
+
+Агент — написаний вручну LangGraph `StateGraph`, класичний цикл виклику інструментів:
+
+```
+START → agent ──(tool_calls)──→ tools → agent → … ──(фінальна відповідь)──→ END
+```
+
+- **Вузол `agent`** надсилає моделі системний промпт і останню історію (з прив'язаними схемами інструментів).
+- **Вузол `tools`** (`ToolNode`) виконує всі запитані виклики, кілька — паралельно.
+- **`RECURSION_LIMIT = 12`** обмежує кількість кроків на запит (захист від зациклення і зайвих витрат).
+
+### Ключові рішення
+
+| Рішення | Навіщо |
+|---|---|
+| **Дані для UI не йдуть у модель.** Інструмент повертає `(content, artifact)`: компактний JSON для LLM і окремі дані для карток (`response_format="content_and_artifact"`). | Картки коштують 0 токенів, а числа, які малює код, модель не може перекрутити. |
+| **Адаптери стискають відповіді бекенду** (без ID і null, об'єднані прапорці, одна назва станції). | Менший контекст — менша ціна і менше помилок. |
+| **Ідентифікатори знаходить код, а не модель.** `get_train_schedule` приймає номер поїзда так, як його назвав користувач («8Ш»), і шукає рейс за точним збігом. | Менша модель непомітно підставляла ID іншого поїзда. Детермінована перевірка надійніша за правило в промпті. |
+| **Очікувані збої стають текстом для моделі** (невідома станція, немає поїздів, бекенд недоступний) з підказкою, що робити далі. | Модель пояснює проблему або перепитує, а не падає й не вигадує дані. |
+| **Залежності запиту** (`AgentContext`: клієнт бекенду, резолвер станцій, JWT) передаються через `context` LangGraph, а не в стані. | Модель не бачить і не змінює токен; агент діє рівно з правами користувача. |
+| **Пам'ять на сервері** через checkpointer за `thread_id`; модель бачить вікно з 40 останніх повідомлень. | Уточнення використовують попередні результати, а вартість довгого чату обмежена. |
+| **Модель не прив'язана до провайдера**: `init_chat_model("provider:model")`. | Перемикання OpenAI ↔ Gemini — одна змінна оточення. |
+| **Системний промпт збирається на кожен запит** із сьогоднішньою датою (київський час). | Модель розуміє «завтра» і «в п'ятницю». |
+
+---
+
+## Інструменти
+
+Інструменти згруповані для UI. **Глобальна група** (пошук / навігація / бронювання / довідка) задає колір чипа, **сам інструмент** — підгрупа (іконка і підпис у чипі). Модель групи не бачить.
+
+| Інструмент | Група | Що робить |
+|---|---|---|
+| `search_trains(from_station, to_station, departure_date)` | пошук | Поїзди між станціями на дату, з місцями і цінами. UI-артефакт: `train_cards`. |
+| `get_train_schedule(train_number, from_station, to_station, departure_date)` | пошук | Усі зупинки поїзда. Рейс знаходиться за номером у результатах пошуку. UI-артефакт: `train_schedule`. |
+
+Назви станцій розпізнаються українською й англійською, зокрема скорочені («Одеса» → «Odesa-Holovna»). На одруки агент пропонує схожі назви, на неоднозначні — перепитує.
+
+---
+
+## API
+
+| Метод | Шлях | Опис |
+|---|---|---|
+| `POST` | `/chat` | Надіслати повідомлення й отримати повну відповідь: `{thread_id, answer, steps, usage}`. |
+| `POST` | `/chat/stream` | Те саме потоком Server-Sent Events (використовує веб-чат). |
+| `GET` | `/health` | Перевірка, що сервіс живий (Docker healthcheck). |
+| `GET` | `/debug/search-trains`, `/debug/search-trains/compact` | Сира і стиснута відповідь бекенду. Лише з `AGENT_DEBUG_ENDPOINTS=true`. |
+
+Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null"}`. Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API.
+
+**SSE-події `/chat/stream`:**
+
+| Подія | Дані | Значення |
+|---|---|---|
+| `thread` | `{thread_id}` | Завжди перша: id розмови. |
+| `tool_call` | `{id, tool, group, args}` | Модель вирішила викликати інструмент. |
+| `tool_result` | `{id, tool, status, preview}` | Інструмент завершився (`success` / `error`). |
+| `train_cards`, `train_schedule` | `{id, …}` | Дані для UI з артефакту інструмента. |
+| `text` | `{delta}` | Наступний шматок тексту відповіді. |
+| `done` | `{usage}` | Кінець: токени (вхідні, кешовані, вихідні) і кількість викликів моделі. |
+| `error` | `{message}` | Збій посеред потоку. |
+
+Swagger: `/docs`. За nginx сайту — `http://localhost:50994/agent/docs`.
+
+---
+
+## Конфігурація
+
+Усі налаштування — змінні оточення з префіксом `AGENT_` (див. `config.py`). API-ключі SDK провайдерів читають самі.
+
+| Змінна | За замовчуванням | Опис |
+|---|---|---|
+| `AGENT_MODEL` | `openai:gpt-5.4-mini` | `provider:model`, напр. `openai:gpt-5.4-nano`, `google_genai:gemini-3.5-flash`. |
+| `AGENT_MODEL_REASONING_EFFORT` | — (як у провайдера) | `minimal` / `low` / `medium` / `high`. Передається як `reasoning_effort` (OpenAI gpt-5.x, Gemini 3+). |
+| `AGENT_MODEL_TIMEOUT_SECONDS` | `60` | Тайм-аут запиту до LLM. |
+| `AGENT_MODEL_MAX_RETRIES` | `2` | Повтори при збоях мережі, 429 і 5xx. |
+| `AGENT_BACKEND_BASE_URL` | `http://backend:8080` | Адреса .NET API. |
+| `AGENT_BACKEND_TIMEOUT_SECONDS` | `15` | Тайм-аут .NET API. |
+| `AGENT_ROOT_PATH` | — | Зовнішній префікс шляху (`/agent` за nginx). |
+| `AGENT_DEBUG_ENDPOINTS` | `false` | Вмикає `/debug/*`. |
+| `OPENAI_API_KEY` / `GOOGLE_API_KEY` | — | Ключ обраного провайдера. |
+
+### Перевірені моделі
+
+Перевірено вручну на однакових сценаріях діалогу (пошук, уточнення з пам'яті, відсутній поїзд, розклад, час на конкретній зупинці, дві дати):
+
+| Модель | Виклики інструментів | Факти в тексті | Примітки |
+|---|---|---|---|
+| `openai:gpt-5.4-mini` | ✓ | ✓ | За замовчуванням. Швидка; 75–97% вхідних токенів кешуються. |
+| `openai:gpt-5.4-nano` | ✓ | ✗ помилилась у кількості поїздів, вигадала час на зупинці | Дешевша, але ненадійна з числами. |
+| `google_genai:gemini-3.5-flash` | ✓ | ✓ | Потрібен `AGENT_MODEL_REASONING_EFFORT=low` (за замовчуванням ~22 с на виклик, з low ~3 с). Безкоштовний тариф: 5 запитів на хвилину і 20 на день. |
+
+---
+
+## Запуск
+
+Агент працює як частина стеку Shevchenko Railway (Docker Compose з MySQL, .NET-бекендом і фронтендом за nginx). З кореня стеку:
+
+```bash
+docker compose up -d --build agent
+docker compose logs agent -f      # токени логуються на кожен виклик моделі
+```
+
+Локально (Python 3.12, [uv](https://docs.astral.sh/uv/)):
+
+```bash
+uv sync
+uv run uvicorn railway_agent.main:app --reload --port 8000
+```
+
+Задайте `AGENT_BACKEND_BASE_URL` на запущений бекенд і ключ обраного провайдера. Змінні можна покласти й у локальний `.env`.
+
+---
+
+## Тести
+
+```bash
+uv run pytest        # без мережі: бекенд замоканий, LLM — фейк зі сценарієм
+uv run ruff check .
+uv run ruff format --check .
+```
+
+Тести покривають інструменти (розпізнавання, тексти помилок, компактний JSON, UI-картки), адаптери, клієнт бекенду, граф (вікно історії, незавершені виклики інструментів), ендпоінти чату (пам'ять, порядок SSE-подій, помилки) і налаштування моделі.
+
+---
+
+## Структура проєкту
+
+```
+src/railway_agent/
+├── main.py              # FastAPI-застосунок, lifespan, логування (≈ Program.cs)
+├── config.py            # налаштування зі змінних AGENT_*
+├── llm.py               # єдине місце, де створюється модель
+├── agent/
+│   ├── graph.py         # граф LangGraph, вікно історії, логування токенів
+│   ├── tools.py         # інструменти: функції run_* + обгортки @tool, групи
+│   ├── prompts.py       # системний промпт (з сьогоднішньою датою)
+│   └── context.py       # AgentContext: залежності запиту
+├── adapters/            # відповідь бекенду → компактний JSON для LLM + UI-картки
+│   ├── search.py
+│   └── schedule.py
+├── backend_client/      # async httpx-клієнт .NET API, моделі, помилки
+├── stations/            # резолвер назв станцій (+ station_names.json)
+└── api/                 # /chat, /chat/stream, /health, /debug
+tests/                   # pytest; бекенд через httpx.MockTransport, LLM — фейк зі сценарієм
+```
+
+---
+
+## Обмеження і плани
+
+**Відомі обмеження:**
+
+- Пам'ять у процесі (`InMemorySaver`): розмови зникають після перезапуску, розмову захищає лише UUID (не прив'язаний до користувача), старі розмови не видаляються.
+- `station_names.json` — ручна копія словника з бекенду.
+- Агент лише шукає поїзди і показує розклад; купівля й повернення квитків — на сайті.
+- Коли провайдер обмежує запити (429), користувач бачить загальне повідомлення про помилку.
+
+**Плани:**
+
+- [ ] Зрозуміле повідомлення про ліміт запитів LLM.
+- [ ] Evals: автоматичний набір сценаріїв діалогу на справжній моделі (порівняння моделей і змін промпту).
+- [ ] Інструменти навігації (сторінка поїзда, схема вагона).
+- [ ] Постійна пам'ять (Postgres checkpointer), прив'язка розмов до користувачів, очищення.
+- [ ] Спостережуваність (трейси в Langfuse).
+- [ ] Бронювання з підтвердженням людиною (LangGraph `interrupt`).
+- [ ] Відповіді про правила і FAQ через RAG (повернення, багаж, знижки).
+
+---
+
+## Автор
+
+**Daniil Shevchenko** — [@daniilshevch](https://github.com/daniilshevch)
+
+<br>
+
+---
+
+<a id="english"></a>
+
+# Shevchenko Railway — AI Agent (English)
+
+[Українська](#shevchenko-railway--ai-agent) · **English**
+
+An AI assistant for the **Shevchenko Railway** ticket service. It answers questions about trains in natural language (Ukrainian first), calls the real booking API through tools, and streams the answer to the web chat together with UI cards (train results, schedules).
+
+Built with **FastAPI + LangGraph + LangChain** as a separate service next to the existing .NET backend and React frontend.
+
+> Status: working prototype, developed step by step. This README grows with the project.
+
+## What it can do
+
+- **Find trains** between two stations on a date: times, duration, free seats and prices by carriage type and class.
+- **Show a train's schedule**: all stops with arrival, departure, stop duration and distance; the passenger's part of the route is highlighted.
+- **Remember the conversation**: follow-up questions ("which one is cheapest in a coupe?") are answered from earlier results without searching again.
+- **Explain, not re-list**: the data is shown by the UI as cards; the model adds a short comment and answers specific questions.
+
+## Tech stack
+
+FastAPI with Server-Sent Events · LangGraph (`StateGraph`, `ToolNode`, checkpointer) · LangChain tools · `init_chat_model` with OpenAI (gpt-5.4-mini by default) or Google Gemini · async httpx client for the .NET API · uv, pytest, ruff · Docker multi-stage build, Docker Compose, nginx.
+
+## Architecture
+
+The agent is a hand-written LangGraph `StateGraph`, a classic tool-calling loop (see the diagram in the Ukrainian part):
+
+```
+START → agent ──(tool_calls)──→ tools → agent → … ──(final answer)──→ END
+```
+
+- The **`agent` node** sends the system prompt and recent history to the model, with tool schemas bound.
+- The **`tools` node** (`ToolNode`) runs every requested tool call, in parallel when there are several.
+- **`RECURSION_LIMIT = 12`** caps the steps per request.
+
+### Key design decisions
+
+| Decision | Why |
+|---|---|
+| **Data for the UI never goes to the model.** Tools return `(content, artifact)`: compact JSON for the LLM and a separate payload for the cards. | Cards cost 0 tokens, and the model cannot misquote numbers that the UI renders by code. |
+| **Adapters compact backend responses** (drop IDs and nulls, merge flags, keep one station name). | Smaller context, which means lower cost and fewer mistakes. |
+| **Identifiers are resolved in code, not chosen by the model.** `get_train_schedule` takes the train number as the user said it ("8Ш") and finds the race by exact match. | A smaller model used to silently substitute another train's ID. A deterministic check beats a prompt rule. |
+| **Expected failures become text for the model** (unknown station, no trains, backend down), with a hint what to do next. | The model explains the problem or asks the user instead of failing or inventing data. |
+| **Per-request dependencies** (`AgentContext`: backend client, station resolver, user JWT) go through LangGraph `context`, not state. | The model cannot see or change the token; the agent acts with exactly the user's permissions. |
+| **Server-side memory** via a checkpointer keyed by `thread_id`; the model sees the last 40 messages. | Follow-ups use earlier tool results, and the cost of a long chat stays bounded. |
+| **Provider-agnostic model** via `init_chat_model("provider:model")`. | Switching OpenAI ↔ Gemini is one environment variable. |
+| **The system prompt is built per request** with today's date (Kyiv time). | The model can resolve "tomorrow" or "on Friday". |
+
+## Tools
+
+| Tool | Group | What it does |
+|---|---|---|
+| `search_trains(from_station, to_station, departure_date)` | search | Trains between stations on a date, with seats and prices. UI artifact: `train_cards`. |
+| `get_train_schedule(train_number, from_station, to_station, departure_date)` | search | Full stop list of a train, found by train number in the search results. UI artifact: `train_schedule`. |
+
+The group (search / navigation / booking / info) colors the UI chip; the tool itself is the subgroup. Station names are resolved from Ukrainian or English, including short forms, with suggestions for typos.
+
+## API
+
+- `POST /chat` returns the full answer.
+- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `text`, `done`, `error`.
+- `GET /health` is the liveness check.
+
+Request body: `{"message": "…", "thread_id": "<uuid> | null"}`. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
+
+## Configuration
+
+Environment variables with the `AGENT_` prefix: `AGENT_MODEL` (default `openai:gpt-5.4-mini`), `AGENT_MODEL_REASONING_EFFORT`, `AGENT_MODEL_TIMEOUT_SECONDS`, `AGENT_MODEL_MAX_RETRIES`, `AGENT_BACKEND_BASE_URL`, `AGENT_BACKEND_TIMEOUT_SECONDS`, `AGENT_ROOT_PATH`, `AGENT_DEBUG_ENDPOINTS`, plus the provider key (`OPENAI_API_KEY` or `GOOGLE_API_KEY`).
+
+Models tried on the same dialog scenarios:
+
+- **gpt-5.4-mini** (the default): correct and fast.
+- **gpt-5.4-nano**: correct tool calls, but unreliable numbers in the text.
+- **gemini-3.5-flash**: correct. It needs `AGENT_MODEL_REASONING_EFFORT=low` (about 3 s per call instead of about 22 s), and its free tier allows only 5 requests per minute and 20 per day.
+
+## Running and tests
+
+```bash
+docker compose up -d --build agent                         # from the stack root
+uv sync && uv run uvicorn railway_agent.main:app --reload   # local development
+uv run pytest && uv run ruff check .                        # no network needed
+```
+
+## Limitations and roadmap
+
+**Known limitations:**
+
+- Memory is in process: conversations are lost on restart and are not bound to users.
+- The station dictionary is a manual copy of the backend one.
+- The agent only searches trains and shows schedules; there is no booking yet.
+- When the LLM provider rate-limits, the user sees a generic error message.
+
+**Next steps:** a clear rate-limit message, evals, navigation tools, persistent memory, Langfuse tracing, booking with human confirmation, and RAG over the rules and FAQ.
+
+## Author
+
+**Daniil Shevchenko** — [@daniilshevch](https://github.com/daniilshevch)
