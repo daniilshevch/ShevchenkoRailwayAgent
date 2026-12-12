@@ -28,7 +28,7 @@ def test_trip_stations_are_on_top_level_in_ukrainian(compact) -> None:
 def test_train_fields(compact) -> None:
     train = json.loads(compact.to_llm_json())["trains"][1]
     assert train["train_race_id"] == "8SH_2026_02_02"
-    assert train["train_number"] == "8SH"
+    assert train["train_number"] == "8Ш"  # українською, як пише користувач
     assert train["route"] == "Чернівці → Ізмаїл"
     assert (train["departure"], train["arrival"]) == ("2026-02-02 23:39", "2026-02-03 06:21")
     assert train["duration"] == "6 год 42 хв"
@@ -51,7 +51,7 @@ def test_seats_are_grouped_and_merged(compact) -> None:
 
 def test_train_without_carriages_has_no_seats_key(compact) -> None:
     train = json.loads(compact.to_llm_json())["trains"][0]
-    assert train["train_number"] == "108SH"
+    assert train["train_number"] == "108Ш"
     assert train["on_sale"] is False  # явно: квитки не продаються
     assert "seats" not in train  # null-поля не серіалізуються
 
@@ -72,3 +72,14 @@ def test_compact_is_much_smaller(compact) -> None:
 )
 def test_format_duration(timespan: str, expected: str) -> None:
     assert _format_duration(timespan) == expected
+
+
+def test_train_number_is_ukrainian() -> None:
+    from railway_agent.adapters.search import ukrainian_train_number
+
+    assert [ukrainian_train_number(n) for n in ["8SH", "108SH", "2K", "743"]] == [
+        "8Ш",
+        "108Ш",
+        "2К",
+        "743",
+    ]

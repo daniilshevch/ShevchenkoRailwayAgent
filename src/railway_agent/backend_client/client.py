@@ -21,9 +21,10 @@ from railway_agent.backend_client.errors import (
     BackendNotFoundError,
     BackendUnavailableError,
 )
-from railway_agent.backend_client.models import TrainRaceSearchResult
+from railway_agent.backend_client.models import TrainRaceSearchResult, TrainStop
 
 _SEARCH_RESULTS = TypeAdapter(list[TrainRaceSearchResult])
+_SCHEDULE = TypeAdapter(list[TrainStop])
 
 
 def _segment(value: str) -> str:
@@ -67,6 +68,29 @@ class BackendClient:
             path, params={"departure_date": departure_date.isoformat()}, token=token
         )
         return _SEARCH_RESULTS.validate_python(data)
+
+    async def get_train_schedule(
+        self,
+        train_race_id: str,
+        starting_station: str,
+        ending_station: str,
+        token: str | None = None,
+    ) -> list[TrainStop]:
+        """Повний розклад рейсу: усі зупинки від початку до кінця маршруту.
+
+        starting_station / ending_station — англійські назви станцій поїздки пасажира:
+        бекенд позначає ними відрізок поїздки (is_part_of_trip, is_start/final_trip_stop).
+        Невідомий train_race_id -> BackendNotFoundError.
+        """
+        path = (
+            f"/Client-API/TrainSearch/get-train-schedule-for-train-race/{_segment(train_race_id)}"
+        )
+        params = {
+            "starting_station_title": starting_station,
+            "ending_station_title": ending_station,
+        }
+        data = await self._get(path, params=params, token=token)
+        return _SCHEDULE.validate_python(data)
 
     async def _get(self, path: str, params: dict[str, str], token: str | None) -> Any:
         headers = {"Authorization": f"Bearer {token}"} if token else {}

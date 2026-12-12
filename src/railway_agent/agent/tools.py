@@ -24,14 +24,15 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from railway_agent.adapters import compact_search, train_cards
+from railway_agent.adapters import compact_schedule, compact_search, schedule_card, train_cards
+from railway_agent.adapters.search import ukrainian_train_number
 from railway_agent.agent.context import AgentContext
 from railway_agent.backend_client import (
     BackendAuthError,
     BackendError,
     BackendNotFoundError,
 )
-from railway_agent.stations import AmbiguousStationError, StationNotResolvedError
+from railway_agent.stations import AmbiguousStationError, Station, StationNotResolvedError
 
 
 @dataclass(frozen=True)
@@ -40,10 +41,10 @@ class ToolOutput:
     ui: dict[str, Any] | None = None  # для фронтенду (artifact); None — показувати нічого
 
 
-async def run_search_trains(
-    ctx: AgentContext, from_station: str, to_station: str, departure_date: date
-) -> ToolOutput:
-    """Пошук поїздів -> компактний JSON + картки, або текстове пояснення, чому результату немає."""
+def _resolve_trip(
+    ctx: AgentContext, from_station: str, to_station: str
+) -> tuple[Station, Station] | ToolOutput:
+    """Назви станцій від моделі -> станції довідника, або текст-пояснення для моделі."""
     try:
         start = ctx.stations.resolve(from_station)
         end = ctx.stations.resolve(to_station)
@@ -59,11 +60,21 @@ async def run_search_trains(
             f"Назві «{error.query}» відповідає кілька станцій: {names}. "
             "Запитай користувача, яку саме він має на увазі."
         )
-
     if start == end:
         return ToolOutput(
             f"Станції відправлення й прибуття однакові ({start.ukrainian}). Уточни маршрут."
         )
+    return start, end
+
+
+async def run_search_trains(
+    ctx: AgentContext, from_station: str, to_station: str, departure_date: date
+) -> ToolOutput:
+    """Пошук поїздів -> компактний JSON + картки, або текстове пояснення, чому результату немає."""
+    trip = _resolve_trip(ctx, from_station, to_station)
+    if isinstance(trip, ToolOutput):
+        return trip
+    start, end = trip
 
     try:
         races = await ctx.backend.search_trains(
@@ -122,7 +133,8 @@ async def search_trains(
     - from / to / date — станції та дата запиту;
     - trains[] — рейси:
       - train_race_id — ідентифікатор рейсу для подальших запитів про нього;
-      - train_number, name, train_class — номер, фірмова назва, клас поїзда;
+      - train_number — номер українською («8Ш»), як його пише користувач;
+        name, train_class — фірмова назва і клас поїзда;
       - route — повний маршрут поїзда (може бути довшим за поїздку користувача);
       - departure / arrival — відправлення й прибуття для станцій користувача (час київський);
       - duration — тривалість поїздки, average_speed_kmh — середня швидкість;
@@ -138,7 +150,119 @@ async def search_trains(
     return output.text, output.ui
 
 
-TOOLS = [search_trains]
+def _normalize_train_number(value: str) -> str:
+    """«8ш», «8 Ш», «8SH» -> «8Ш»: користувач може написати номер як завгодно."""
+    return ukrainian_train_number(value.replace(" ", "").upper())
+
+
+async def run_get_train_schedule(
+    ctx: AgentContext,
+    train_number: str,
+    from_station: str,
+    to_station: str,
+    departure_date: date,
+) -> ToolOutput:
+    """Розклад поїзда -> компактний JSON + картка розкладу, або текстове пояснення.
+
+    Рейс шукаємо В КОДІ за номером, який назвав користувач, а не просимо модель
+    передати train_race_id: модель (gpt-5.4-mini) на «а які зупинки у 8Ш?» підставляла
+    id іншого знайденого поїзда. Точний збіг номера тут — детермінований запобіжник:
+    якщо такого поїзда немає, модель отримає «немає» і список наявних номерів.
+    """
+    trip = _resolve_trip(ctx, from_station, to_station)
+    if isinstance(trip, ToolOutput):
+        return trip
+    start, end = trip
+
+    try:
+        races = await ctx.backend.search_trains(
+            start.english, end.english, departure_date, ctx.token
+        )
+        wanted = _normalize_train_number(train_number)
+        race = next((r for r in races if ukrainian_train_number(r.train_route_id) == wanted), None)
+        if race is None:
+            available = ", ".join(ukrainian_train_number(r.train_route_id) for r in races)
+            return ToolOutput(
+                f"Поїзда {wanted} {start.ukrainian} → {end.ukrainian} на "
+                f"{departure_date.isoformat()} немає. "
+                + (f"Є поїзди: {available}. " if available else "Поїздів на цю дату немає. ")
+                + "Скажи про це користувачу і НЕ підміняй іншим поїздом."
+            )
+        stops = await ctx.backend.get_train_schedule(
+            race.train_race_id, start.english, end.english, ctx.token
+        )
+    except BackendNotFoundError:
+        return ToolOutput(
+            f"Система бронювання не знає станцію «{start.ukrainian}» або «{end.ukrainian}» "
+            "чи цей рейс. Повідом користувача, що розклад зараз отримати неможливо."
+        )
+    except BackendAuthError:
+        return ToolOutput(
+            "Система бронювання відхилила запит через авторизацію. Попроси користувача увійти."
+        )
+    except BackendError:
+        return ToolOutput(
+            "Система бронювання тимчасово недоступна. Не вигадуй розклад: "
+            "повідом користувача і запропонуй спробувати пізніше."
+        )
+
+    if not stops:
+        return ToolOutput(f"Для поїзда {wanted} розклад порожній.")
+    card = schedule_card(race, stops, ctx.stations).model_dump(mode="json")
+    return ToolOutput(
+        text=compact_schedule(race, stops, ctx.stations).to_llm_json(),
+        ui={"type": "train_schedule", **card},
+    )
+
+
+class GetTrainScheduleArgs(BaseModel):
+    train_number: str = Field(
+        description="Номер поїзда так, як його назвав користувач або як він є в результатах "
+        "пошуку, напр. «8Ш». Не замінюй його номером іншого поїзда"
+    )
+    from_station: str = Field(description="Станція посадки пасажира в називному відмінку")
+    to_station: str = Field(description="Станція висадки пасажира в називному відмінку")
+    departure_date: date = Field(
+        description="Дата відправлення зі станції посадки у форматі YYYY-MM-DD"
+    )
+
+
+@tool(
+    "get_train_schedule",
+    args_schema=GetTrainScheduleArgs,
+    response_format="content_and_artifact",
+)
+async def get_train_schedule(
+    train_number: str,
+    from_station: str,
+    to_station: str,
+    departure_date: date,
+    runtime: ToolRuntime[AgentContext],
+) -> tuple[str, dict[str, Any] | None]:
+    """Розклад конкретного поїзда: усі зупинки маршруту з часом прибуття, відправлення й стоянки.
+
+    Викликай, коли користувач питає про зупинки, проміжні станції, стоянки чи час
+    прибуття на певну станцію. Станції й дату бери з розмови (зазвичай — з попереднього
+    пошуку). Інструмент сам знайде поїзд за номером; якщо такого немає — поверне текст
+    зі списком наявних номерів.
+
+    Відповідь — JSON:
+    - train_number, route — номер поїзда і його повний маршрут;
+    - trip_from / trip_to — станції поїздки користувача;
+    - stops[] — зупинки по порядку: station, arrival / departure (час київський),
+      stop_min — стоянка в хвилинах, km — відстань від початку маршруту,
+      trip — start (посадка) / on (дорогою) / end (висадка); без trip — зупинка
+      поза поїздкою користувача.
+
+    Якщо замість JSON прийшов текст — це пояснення, чому результату немає, і що робити далі.
+    """
+    output = await run_get_train_schedule(
+        runtime.context, train_number, from_station, to_station, departure_date
+    )
+    return output.text, output.ui
+
+
+TOOLS = [search_trains, get_train_schedule]
 
 
 class ToolGroup(StrEnum):
@@ -158,6 +282,7 @@ class ToolGroup(StrEnum):
 # Кожен інструмент з TOOLS має тут групу (перевіряє тест)
 TOOL_GROUPS: dict[str, ToolGroup] = {
     search_trains.name: ToolGroup.SEARCH,
+    get_train_schedule.name: ToolGroup.SEARCH,
 }
 
 

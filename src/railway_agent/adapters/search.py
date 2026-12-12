@@ -21,6 +21,22 @@ from railway_agent.stations import StationResolver
 
 CARRIAGE_TYPES_UA = {"Coupe": "Купе", "SV": "СВ", "Platskart": "Плацкарт"}
 
+# Літерні суфікси номерів поїздів у бекенді — латиницею ("8SH", "2K")
+_TRAIN_NUMBER_SUFFIXES_UA = {"SH": "Ш", "K": "К"}
+
+
+def ukrainian_train_number(train_route_id: str) -> str:
+    """ "8SH" -> "8Ш", "2K" -> "2К" (кирилицею).
+
+    Моделі даємо номер так, як його пише користувач: інакше на «а що з 8Ш?» вона
+    мусить сама переводити «8Ш» -> «8SH» і, бувало, підставляла інший поїзд.
+    Той самий словник, що й TrainRoutesDictionary.js на фронтенді.
+    """
+    for suffix in sorted(_TRAIN_NUMBER_SUFFIXES_UA, key=len, reverse=True):
+        if train_route_id.endswith(suffix):
+            return train_route_id[: -len(suffix)] + _TRAIN_NUMBER_SUFFIXES_UA[suffix]
+    return train_route_id
+
 
 class SeatClass(BaseModel):
     carriage_class: str  # A / B / C / S — клас комфорту в межах типу вагона
@@ -44,7 +60,7 @@ class SeatType(BaseModel):
 
 class CompactTrain(BaseModel):
     train_race_id: str  # ідентифікатор рейсу для наступних запитів (розклад, місця)
-    train_number: str
+    train_number: str  # українською: "8Ш" (див. ukrainian_train_number)
     name: str | None = None
     train_class: str | None = None
     route: str  # повний маршрут поїзда: "Рахів → Ізмаїл"
@@ -125,7 +141,7 @@ def compact_train(race: TrainRaceSearchResult, stations: StationResolver) -> Com
     groups = race.grouped_carriage_statistics_list
     return CompactTrain(
         train_race_id=race.train_race_id,
-        train_number=race.train_route_id,
+        train_number=ukrainian_train_number(race.train_route_id),
         name=race.train_route_branded_name,
         train_class=race.train_route_class,
         route=(

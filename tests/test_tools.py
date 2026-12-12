@@ -73,7 +73,7 @@ async def test_returns_compact_json_and_forwards_token() -> None:
 
     data = json.loads(result)
     assert (data["from"], data["to"]) == ("Львів", "Одеса-Головна")
-    assert [t["train_number"] for t in data["trains"]] == ["108SH", "8SH"]
+    assert [t["train_number"] for t in data["trains"]] == ["108Ш", "8Ш"]
     assert seen[0].url.path.endswith("/Lviv/Odesa-Holovna")
     assert seen[0].headers["Authorization"] == "Bearer jwt-123"
 
