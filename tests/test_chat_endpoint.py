@@ -74,7 +74,7 @@ def test_chat_returns_answer_steps_and_usage(api, backend_requests) -> None:
 
     assert body["answer"] == "Є 8SH о 23:39."
     assert UUID(body["thread_id"])  # сервер створив нову розмову
-    assert [s["tool"] for s in body["steps"]] == ["search_trains"]
+    assert [(s["tool"], s["group"]) for s in body["steps"]] == [("search_trains", "search")]
     assert body["steps"][0]["args"]["from_station"] == "Львів"
     assert '"to":"Одеса-Головна"' in body["steps"][0]["result_preview"]
     assert body["steps"][0]["ui"]["type"] == "train_cards"
@@ -163,6 +163,8 @@ def test_stream_emits_tool_events_text_and_done(api, backend_requests) -> None:
     thread, call, result, cards = (data for _, data in events[:4])
     assert UUID(thread["thread_id"])
     assert call["tool"] == "search_trains" and call["args"]["from_station"] == "Львів"
+    assert call["group"] == "search"  # фронтенд показує чип з іконкою групи
+    assert result["status"] == "success"
     assert result["id"] == call["id"] and '"to":"Одеса-Головна"' in result["preview"]
     assert cards["id"] == call["id"]
     assert [t["train_number"] for t in cards["trains"]] == ["108SH", "8SH"]

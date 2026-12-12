@@ -9,7 +9,7 @@ import httpx
 import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
-from railway_agent.agent import AgentContext, run_search_trains, search_trains
+from railway_agent.agent import TOOL_GROUPS, TOOLS, AgentContext, run_search_trains, search_trains
 from railway_agent.backend_client import BackendClient
 from railway_agent.stations import StationResolver
 
@@ -116,3 +116,8 @@ def test_model_sees_only_business_arguments() -> None:
     assert schema["name"] == "search_trains"
     arguments = set(schema["parameters"]["properties"])
     assert arguments == {"from_station", "to_station", "departure_date"}
+
+
+def test_every_tool_has_ui_group() -> None:
+    """Новий інструмент без групи показався б у чаті безликим чипом "other"."""
+    assert {t.name for t in TOOLS} == set(TOOL_GROUPS)

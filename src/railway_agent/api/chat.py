@@ -27,7 +27,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, Field
 
-from railway_agent.agent import RECURSION_LIMIT, AgentContext
+from railway_agent.agent import RECURSION_LIMIT, AgentContext, tool_group
 from railway_agent.agent.graph import AGENT_NODE
 from railway_agent.api.dependencies import (
     get_agent_graph,
@@ -68,6 +68,7 @@ class ChatRequest(BaseModel):
 
 class ToolStep(BaseModel):
     tool: str
+    group: str  # глобальна група для інтерфейсу: search / navigation / booking / info
     args: dict
     result_preview: str  # початок того, що інструмент повернув моделі
     ui: dict | None = None  # дані для UI (artifact), напр. картки поїздів; моделі не надсилались
@@ -135,7 +136,13 @@ def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
                 preview = str(result.content)[:PREVIEW_CHARS] if result else ""
                 ui = result.artifact if result and isinstance(result.artifact, dict) else None
                 steps.append(
-                    ToolStep(tool=call["name"], args=call["args"], result_preview=preview, ui=ui)
+                    ToolStep(
+                        tool=call["name"],
+                        group=tool_group(call["name"]),
+                        args=call["args"],
+                        result_preview=preview,
+                        ui=ui,
+                    )
                 )
     return steps
 
@@ -176,8 +183,8 @@ async def chat_stream(
     """Те саме, що /chat, але відповідь — потік SSE-подій:
 
     - `thread`      {thread_id} — завжди першою: id розмови для наступних запитів;
-    - `tool_call`   {id, tool, args} — агент вирішив викликати інструмент;
-    - `tool_result` {id, tool, preview} — інструмент відпрацював;
+    - `tool_call`   {id, tool, group, args} — агент вирішив викликати інструмент;
+    - `tool_result` {id, tool, status, preview} — інструмент відпрацював (success / error);
     - `train_cards` {id, trains} — дані для карток поїздів (моделі не надсилаються);
     - `text`        {delta} — черговий шматок тексту відповіді;
     - `done`        {usage} — відповідь завершено;
@@ -215,7 +222,12 @@ async def chat_stream(
                         for call in message.tool_calls:
                             yield ServerSentEvent(
                                 event="tool_call",
-                                data={"id": call["id"], "tool": call["name"], "args": call["args"]},
+                                data={
+                                    "id": call["id"],
+                                    "tool": call["name"],
+                                    "group": tool_group(call["name"]),
+                                    "args": call["args"],
+                                },
                             )
                     elif isinstance(message, ToolMessage):
                         yield ServerSentEvent(
@@ -223,6 +235,9 @@ async def chat_stream(
                             data={
                                 "id": message.tool_call_id,
                                 "tool": message.name,
+                                # error — інструмент упав (виняток); очікувані проблеми
+                                # (станцію не знайдено) — це success з поясненням у тексті
+                                "status": message.status,
                                 "preview": str(message.content)[:PREVIEW_CHARS],
                             },
                         )

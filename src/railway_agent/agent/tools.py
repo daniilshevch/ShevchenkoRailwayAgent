@@ -17,6 +17,7 @@ content потрапляє до моделі (ToolMessage.content), artifact л�
 
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 from typing import Any
 
 from langchain.tools import ToolRuntime
@@ -138,3 +139,29 @@ async def search_trains(
 
 
 TOOLS = [search_trains]
+
+
+class ToolGroup(StrEnum):
+    """Глобальні групи інструментів для інтерфейсу (верхній рівень класифікації).
+
+    Підгрупа — це сам інструмент: пошук поїздів, розкладу, складу — усе група SEARCH,
+    а різняться вони назвою інструмента (фронтенд показує свою іконку й підпис).
+    Модель груп не бачить — це лише підпис для людини, що саме робив агент.
+    """
+
+    SEARCH = "search"  # пошук даних: поїзди, розклад, склад поїзда
+    NAVIGATION = "navigation"  # перехід на сторінки сайту: рейс, схема вагонів
+    BOOKING = "booking"  # мої квитки, кошик, повернення
+    INFO = "info"  # довідка: правила, пільги, багаж (далі — RAG)
+
+
+# Кожен інструмент з TOOLS має тут групу (перевіряє тест)
+TOOL_GROUPS: dict[str, ToolGroup] = {
+    search_trains.name: ToolGroup.SEARCH,
+}
+
+
+def tool_group(name: str) -> str:
+    """Група інструмента за назвою; "other" — для невідомих (не має траплятися)."""
+    group = TOOL_GROUPS.get(name)
+    return group.value if group else "other"
