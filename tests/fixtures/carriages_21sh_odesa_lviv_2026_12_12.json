@@ -1,0 +1,2967 @@
+{
+  "train_race_id": "21SH_2026_12_12",
+  "train_route_id": "21SH",
+  "train_route_branded_name": "Carpathian Origin",
+  "train_route_trip_type": null,
+  "train_route_class": "C",
+  "trip_starting_station_title": "Odesa-Holovna",
+  "trip_starting_station_ukrainian_title": "Одеса-Головна",
+  "trip_ending_station_title": "Lviv",
+  "trip_ending_station_ukrainian_title": "Львів",
+  "trip_starting_station_departure_time": "2026-12-12T20:33:00",
+  "trip_ending_station_arrival_time": "2026-12-13T07:18:00",
+  "total_trip_duration": "10:45:00",
+  "full_route_starting_station_title": "Odesa-Holovna",
+  "full_route_starting_station_ukrainian_title": "Одеса-Головна",
+  "full_route_ending_station_title": "Truskavets",
+  "full_route_ending_station_ukrainian_title": null,
+  "average_speed_on_trip": 69.30232558139535,
+  "is_cheapest": false,
+  "is_fastest": false,
+  "carriage_statistics_list": [
+    {
+      "carriage_position_in_squad": 2,
+      "carriage_type": "Platskart",
+      "carriage_quality_class": "C",
+      "ticket_price": 154,
+      "free_places": 54,
+      "total_places": 54,
+      "air_conditioning": true,
+      "shower_availability": false,
+      "food_availability": true,
+      "wifi_availability": false,
+      "is_inclusive": false,
+      "places_availability_list": [
+        {
+          "place_in_carriage": 1,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 2,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 3,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 4,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 5,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 6,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 7,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 8,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 9,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 10,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 11,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 12,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 13,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 14,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 15,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 16,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 17,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 18,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 19,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 20,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 21,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 22,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 23,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 24,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 25,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 26,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 27,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 28,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 29,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 30,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 31,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 32,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 33,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 34,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 35,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 36,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 37,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 38,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 39,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 40,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 41,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 42,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 43,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 44,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 45,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 46,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 47,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 48,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 49,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 50,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 51,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 52,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 53,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 54,
+          "is_free": true,
+          "passenger_trip_info": null
+        }
+      ]
+    },
+    {
+      "carriage_position_in_squad": 3,
+      "carriage_type": "Coupe",
+      "carriage_quality_class": "C",
+      "ticket_price": 309,
+      "free_places": 34,
+      "total_places": 36,
+      "air_conditioning": true,
+      "shower_availability": true,
+      "food_availability": false,
+      "wifi_availability": false,
+      "is_inclusive": false,
+      "places_availability_list": [
+        {
+          "place_in_carriage": 1,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 2,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 3,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 4,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 5,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 6,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 7,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 8,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 9,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 10,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 11,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 12,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 13,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 14,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 15,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 16,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 17,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 18,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 19,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 20,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 21,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 22,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 23,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 24,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 25,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 26,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 27,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 28,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 29,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 30,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 31,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 32,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 33,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 34,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 35,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 36,
+          "is_free": true,
+          "passenger_trip_info": null
+        }
+      ]
+    },
+    {
+      "carriage_position_in_squad": 4,
+      "carriage_type": "Coupe",
+      "carriage_quality_class": "C",
+      "ticket_price": 309,
+      "free_places": 36,
+      "total_places": 36,
+      "air_conditioning": false,
+      "shower_availability": false,
+      "food_availability": false,
+      "wifi_availability": false,
+      "is_inclusive": false,
+      "places_availability_list": [
+        {
+          "place_in_carriage": 1,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 2,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 3,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 4,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 5,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 6,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 7,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 8,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 9,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 10,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 11,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 12,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 13,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 14,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 15,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 16,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 17,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 18,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 19,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 20,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 21,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 22,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 23,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 24,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 25,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 26,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 27,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 28,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 29,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 30,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 31,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 32,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 33,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 34,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 35,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 36,
+          "is_free": true,
+          "passenger_trip_info": null
+        }
+      ]
+    },
+    {
+      "carriage_position_in_squad": 5,
+      "carriage_type": "Coupe",
+      "carriage_quality_class": "C",
+      "ticket_price": 309,
+      "free_places": 36,
+      "total_places": 36,
+      "air_conditioning": false,
+      "shower_availability": false,
+      "food_availability": false,
+      "wifi_availability": false,
+      "is_inclusive": false,
+      "places_availability_list": [
+        {
+          "place_in_carriage": 1,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 2,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 3,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 4,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 5,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 6,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 7,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 8,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 9,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 10,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 11,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 12,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 13,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 14,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 15,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 16,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 17,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 18,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 19,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 20,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 21,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 22,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 23,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 24,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 25,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 26,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 27,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 28,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 29,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 30,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 31,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 32,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 33,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 34,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 35,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 36,
+          "is_free": true,
+          "passenger_trip_info": null
+        }
+      ]
+    },
+    {
+      "carriage_position_in_squad": 6,
+      "carriage_type": "Coupe",
+      "carriage_quality_class": "A",
+      "ticket_price": 619,
+      "free_places": 40,
+      "total_places": 40,
+      "air_conditioning": false,
+      "shower_availability": false,
+      "food_availability": false,
+      "wifi_availability": false,
+      "is_inclusive": false,
+      "places_availability_list": [
+        {
+          "place_in_carriage": 1,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 2,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 3,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 4,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 5,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 6,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 7,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 8,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 9,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 10,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 11,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 12,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 13,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 14,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 15,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 16,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 17,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 18,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 19,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 20,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 21,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 22,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 23,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 24,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 25,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 26,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 27,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 28,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 29,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 30,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 31,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 32,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 33,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 34,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 35,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 36,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 37,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 38,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 39,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 40,
+          "is_free": true,
+          "passenger_trip_info": null
+        }
+      ]
+    },
+    {
+      "carriage_position_in_squad": 30,
+      "carriage_type": "Coupe",
+      "carriage_quality_class": "B",
+      "ticket_price": 454,
+      "free_places": 31,
+      "total_places": 36,
+      "air_conditioning": true,
+      "shower_availability": false,
+      "food_availability": false,
+      "wifi_availability": false,
+      "is_inclusive": false,
+      "places_availability_list": [
+        {
+          "place_in_carriage": 1,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 2,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 3,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 4,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 5,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 6,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 7,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 8,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 9,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 10,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 11,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 12,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 13,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 14,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 15,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 16,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 17,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 18,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 19,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 20,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 21,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 22,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 23,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 24,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 25,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 26,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 27,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 28,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 29,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 30,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 31,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 32,
+          "is_free": false,
+          "passenger_trip_info": {
+            "user_id": 999,
+            "passenger_name": "Тестове",
+            "passenger_surname": "Прізвище",
+            "trip_starting_station": "Odesa-Holovna",
+            "trip_ending_station": "Lviv",
+            "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+            "ticket_status": "Booked"
+          }
+        },
+        {
+          "place_in_carriage": 33,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 34,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 35,
+          "is_free": true,
+          "passenger_trip_info": null
+        },
+        {
+          "place_in_carriage": 36,
+          "is_free": true,
+          "passenger_trip_info": null
+        }
+      ]
+    }
+  ],
+  "grouped_carriage_statistics_list": {
+    "Platskart": {
+      "free_places": 54,
+      "total_places": 54,
+      "min_price": 154,
+      "max_price": 154,
+      "carriage_quality_class_dictionary": {
+        "C": {
+          "free_places": 54,
+          "total_places": 54,
+          "min_price": 154,
+          "max_price": 154,
+          "carriage_statistics_list": [
+            {
+              "carriage_position_in_squad": 2,
+              "carriage_type": "Platskart",
+              "carriage_quality_class": "C",
+              "ticket_price": 154,
+              "free_places": 54,
+              "total_places": 54,
+              "air_conditioning": true,
+              "shower_availability": false,
+              "food_availability": true,
+              "wifi_availability": false,
+              "is_inclusive": false,
+              "places_availability_list": [
+                {
+                  "place_in_carriage": 1,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 2,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 3,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 4,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 5,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 6,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 7,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 8,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 9,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 10,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 11,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 12,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 13,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 14,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 15,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 16,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 17,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 18,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 19,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 20,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 21,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 22,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 23,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 24,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 25,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 26,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 27,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 28,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 29,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 30,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 31,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 32,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 33,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 34,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 35,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 36,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 37,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 38,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 39,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 40,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 41,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 42,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 43,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 44,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 45,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 46,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 47,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 48,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 49,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 50,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 51,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 52,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 53,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 54,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "Coupe": {
+      "free_places": 177,
+      "total_places": 184,
+      "min_price": 309,
+      "max_price": 619,
+      "carriage_quality_class_dictionary": {
+        "C": {
+          "free_places": 106,
+          "total_places": 108,
+          "min_price": 309,
+          "max_price": 309,
+          "carriage_statistics_list": [
+            {
+              "carriage_position_in_squad": 3,
+              "carriage_type": "Coupe",
+              "carriage_quality_class": "C",
+              "ticket_price": 309,
+              "free_places": 34,
+              "total_places": 36,
+              "air_conditioning": true,
+              "shower_availability": true,
+              "food_availability": false,
+              "wifi_availability": false,
+              "is_inclusive": false,
+              "places_availability_list": [
+                {
+                  "place_in_carriage": 1,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 2,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 3,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 4,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 5,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 6,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 7,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 8,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 9,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 10,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 11,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 12,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 13,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 14,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 15,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 16,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 17,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 18,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 19,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 20,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 21,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 22,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 23,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 24,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 25,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 26,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 27,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 28,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 29,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 30,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 31,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 32,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 33,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 34,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 35,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 36,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                }
+              ]
+            },
+            {
+              "carriage_position_in_squad": 4,
+              "carriage_type": "Coupe",
+              "carriage_quality_class": "C",
+              "ticket_price": 309,
+              "free_places": 36,
+              "total_places": 36,
+              "air_conditioning": false,
+              "shower_availability": false,
+              "food_availability": false,
+              "wifi_availability": false,
+              "is_inclusive": false,
+              "places_availability_list": [
+                {
+                  "place_in_carriage": 1,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 2,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 3,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 4,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 5,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 6,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 7,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 8,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 9,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 10,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 11,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 12,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 13,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 14,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 15,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 16,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 17,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 18,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 19,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 20,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 21,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 22,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 23,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 24,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 25,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 26,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 27,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 28,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 29,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 30,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 31,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 32,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 33,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 34,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 35,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 36,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                }
+              ]
+            },
+            {
+              "carriage_position_in_squad": 5,
+              "carriage_type": "Coupe",
+              "carriage_quality_class": "C",
+              "ticket_price": 309,
+              "free_places": 36,
+              "total_places": 36,
+              "air_conditioning": false,
+              "shower_availability": false,
+              "food_availability": false,
+              "wifi_availability": false,
+              "is_inclusive": false,
+              "places_availability_list": [
+                {
+                  "place_in_carriage": 1,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 2,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 3,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 4,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 5,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 6,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 7,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 8,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 9,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 10,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 11,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 12,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 13,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 14,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 15,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 16,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 17,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 18,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 19,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 20,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 21,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 22,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 23,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 24,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 25,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 26,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 27,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 28,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 29,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 30,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 31,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 32,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 33,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 34,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 35,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 36,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                }
+              ]
+            }
+          ]
+        },
+        "B": {
+          "free_places": 31,
+          "total_places": 36,
+          "min_price": 454,
+          "max_price": 454,
+          "carriage_statistics_list": [
+            {
+              "carriage_position_in_squad": 30,
+              "carriage_type": "Coupe",
+              "carriage_quality_class": "B",
+              "ticket_price": 454,
+              "free_places": 31,
+              "total_places": 36,
+              "air_conditioning": true,
+              "shower_availability": false,
+              "food_availability": false,
+              "wifi_availability": false,
+              "is_inclusive": false,
+              "places_availability_list": [
+                {
+                  "place_in_carriage": 1,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 2,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 3,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 4,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 5,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 6,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 7,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 8,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 9,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 10,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 11,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 12,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 13,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 14,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 15,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 16,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 17,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 18,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 19,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 20,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 21,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 22,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 23,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 24,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 25,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 26,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 27,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 28,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 29,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 30,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 31,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 32,
+                  "is_free": false,
+                  "passenger_trip_info": {
+                    "user_id": 999,
+                    "passenger_name": "Тестове",
+                    "passenger_surname": "Прізвище",
+                    "trip_starting_station": "Odesa-Holovna",
+                    "trip_ending_station": "Lviv",
+                    "full_ticket_id": "00000000-0000-0000-0000-000000000000",
+                    "ticket_status": "Booked"
+                  }
+                },
+                {
+                  "place_in_carriage": 33,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 34,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 35,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 36,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                }
+              ]
+            }
+          ]
+        },
+        "A": {
+          "free_places": 40,
+          "total_places": 40,
+          "min_price": 619,
+          "max_price": 619,
+          "carriage_statistics_list": [
+            {
+              "carriage_position_in_squad": 6,
+              "carriage_type": "Coupe",
+              "carriage_quality_class": "A",
+              "ticket_price": 619,
+              "free_places": 40,
+              "total_places": 40,
+              "air_conditioning": false,
+              "shower_availability": false,
+              "food_availability": false,
+              "wifi_availability": false,
+              "is_inclusive": false,
+              "places_availability_list": [
+                {
+                  "place_in_carriage": 1,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 2,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 3,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 4,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 5,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 6,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 7,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 8,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 9,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 10,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 11,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 12,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 13,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 14,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 15,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 16,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 17,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 18,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 19,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 20,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 21,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 22,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 23,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 24,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 25,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 26,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 27,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 28,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 29,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 30,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 31,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 32,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 33,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 34,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 35,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 36,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 37,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 38,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 39,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                },
+                {
+                  "place_in_carriage": 40,
+                  "is_free": true,
+                  "passenger_trip_info": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "train_schedule": [
+    {
+      "station_id": 2208001,
+      "station_title": "Odesa-Holovna",
+      "arrival_time": null,
+      "departure_time": "2026-12-12T20:33:00",
+      "stop_duration": null,
+      "is_part_of_trip": true,
+      "is_start_trip_stop": true,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 0
+    },
+    {
+      "station_id": 2208460,
+      "station_title": "Rozdilna-1",
+      "arrival_time": "2026-12-12T21:32:00",
+      "departure_time": "2026-12-12T21:34:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 73
+    },
+    {
+      "station_id": 2208520,
+      "station_title": "Zatyshia",
+      "arrival_time": "2026-12-12T22:20:00",
+      "departure_time": "2026-12-12T22:22:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 132
+    },
+    {
+      "station_id": 2208450,
+      "station_title": "Podilsk",
+      "arrival_time": "2026-12-12T23:01:00",
+      "departure_time": "2026-12-12T23:15:00",
+      "stop_duration": "00:14:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 188
+    },
+    {
+      "station_id": 2208510,
+      "station_title": "Kodyma",
+      "arrival_time": "2026-12-12T23:51:00",
+      "departure_time": "2026-12-12T23:53:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 243
+    },
+    {
+      "station_id": 2208434,
+      "station_title": "Rudnytsia",
+      "arrival_time": "2026-12-13T00:11:00",
+      "departure_time": "2026-12-13T00:13:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 268
+    },
+    {
+      "station_id": 2208470,
+      "station_title": "Kryzhopil",
+      "arrival_time": "2026-12-13T00:25:00",
+      "departure_time": "2026-12-13T00:27:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 284
+    },
+    {
+      "station_id": 2208430,
+      "station_title": "Vapniarka",
+      "arrival_time": "2026-12-13T00:43:00",
+      "departure_time": "2026-12-13T00:45:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 305
+    },
+    {
+      "station_id": 2200270,
+      "station_title": "Zhmerynka",
+      "arrival_time": "2026-12-13T01:52:00",
+      "departure_time": "2026-12-13T02:07:00",
+      "stop_duration": "00:15:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 387
+    },
+    {
+      "station_id": 2201263,
+      "station_title": "Derazhnia",
+      "arrival_time": "2026-12-13T02:53:00",
+      "departure_time": "2026-12-13T02:55:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 450
+    },
+    {
+      "station_id": 2200300,
+      "station_title": "Khmelnytskyi",
+      "arrival_time": "2026-12-13T03:17:00",
+      "departure_time": "2026-12-13T03:22:00",
+      "stop_duration": "00:05:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 486
+    },
+    {
+      "station_id": 2200268,
+      "station_title": "Volochysk",
+      "arrival_time": "2026-12-13T04:08:00",
+      "departure_time": "2026-12-13T04:10:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 548
+    },
+    {
+      "station_id": 2218300,
+      "station_title": "Ternopil",
+      "arrival_time": "2026-12-13T04:54:00",
+      "departure_time": "2026-12-13T05:11:00",
+      "stop_duration": "00:17:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 604
+    },
+    {
+      "station_id": 2218185,
+      "station_title": "Zlochiv",
+      "arrival_time": "2026-12-13T05:59:00",
+      "departure_time": "2026-12-13T06:01:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 669
+    },
+    {
+      "station_id": 2218025,
+      "station_title": "Krasne",
+      "arrival_time": "2026-12-13T06:27:00",
+      "departure_time": "2026-12-13T06:29:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 694
+    },
+    {
+      "station_id": 2218215,
+      "station_title": "Pidzamche",
+      "arrival_time": "2026-12-13T07:06:00",
+      "departure_time": "2026-12-13T07:08:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 738
+    },
+    {
+      "station_id": 2218000,
+      "station_title": "Lviv",
+      "arrival_time": "2026-12-13T07:18:00",
+      "departure_time": "2026-12-13T07:33:00",
+      "stop_duration": "00:15:00",
+      "is_part_of_trip": true,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": true,
+      "distance_from_full_route_starting_station": 745
+    },
+    {
+      "station_id": 2218005,
+      "station_title": "Sambir",
+      "arrival_time": "2026-12-13T08:24:00",
+      "departure_time": "2026-12-13T08:26:00",
+      "stop_duration": "00:02:00",
+      "is_part_of_trip": false,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 822
+    },
+    {
+      "station_id": 2218155,
+      "station_title": "Drohobych",
+      "arrival_time": "2026-12-13T08:56:00",
+      "departure_time": "2026-12-13T09:00:00",
+      "stop_duration": "00:04:00",
+      "is_part_of_trip": false,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 866
+    },
+    {
+      "station_id": 2218240,
+      "station_title": "Truskavets",
+      "arrival_time": "2026-12-13T09:14:00",
+      "departure_time": null,
+      "stop_duration": null,
+      "is_part_of_trip": false,
+      "is_start_trip_stop": false,
+      "is_final_trip_stop": false,
+      "distance_from_full_route_starting_station": 878
+    }
+  ]
+}

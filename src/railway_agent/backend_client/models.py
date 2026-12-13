@@ -70,3 +70,42 @@ class TrainRaceSearchResult(BaseModel):
     # Ключ — тип вагона ("Coupe", "SV", "Platskart"); порожньо, якщо у рейсу немає вагонів
     grouped_carriage_statistics_list: dict[str, CarriageTypeStatistics] = {}
     train_schedule: list[TrainStop] = []
+
+
+class CarriagePlace(BaseModel):
+    """Одне місце у вагоні.
+
+    passenger_trip_info (ім'я, прізвище, номер квитка пасажира на зайнятому місці) тут
+    НАВМИСНО відсутнє: Pydantic відкидає невідомі поля під час розбору, тож персональні
+    дані інших пасажирів не потрапляють ні в модель, ні в UI, ні в логи.
+    """
+
+    place_in_carriage: int
+    is_free: bool
+
+
+class Carriage(BaseModel):
+    """Вагон у складі рейсу з вільними місцями для відрізка поїздки пасажира."""
+
+    carriage_position_in_squad: int  # номер вагона в поїзді
+    carriage_type: str  # Coupe / SV / Platskart
+    carriage_quality_class: str | None
+    ticket_price: float  # ціна квитка на відрізок поїздки, грн
+    free_places: int
+    total_places: int
+    air_conditioning: bool = False
+    shower_availability: bool = False
+    food_availability: bool = False
+    wifi_availability: bool = False
+    is_inclusive: bool = False
+    places_availability_list: list[CarriagePlace] = []
+
+
+class TrainRaceCarriages(TrainRaceSearchResult):
+    """Повна інформація про рейс зі складом (ExternalTrainRaceWithBookingsInfoDto).
+
+    Беремо лише плаский список вагонів: grouped_carriage_statistics_list дублює ті самі
+    вагони (з місцями) всередині груп, а train_schedule — окремий інструмент.
+    """
+
+    carriage_statistics_list: list[Carriage] = []

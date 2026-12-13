@@ -2,7 +2,7 @@
 
 **Українська** · [English](#english)
 
-AI-помічник для системи продажу залізничних квитків **Shevchenko Railway**. Відповідає на питання про поїзди природною мовою (насамперед українською), викликає справжнє API бронювання через інструменти і стримить відповідь у веб-чат разом з UI-картками (поїзди, розклад).
+AI-помічник для системи продажу залізничних квитків **Shevchenko Railway**. Відповідає на питання про поїзди природною мовою (насамперед українською), викликає справжнє API бронювання через інструменти і стримить відповідь у веб-чат разом з UI-картками (поїзди, розклад, склад поїзда).
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -39,6 +39,7 @@ AI-помічник для системи продажу залізничних 
 
 - **Пошук поїздів** між станціями на дату: час, тривалість, вільні місця і ціни за типом і класом вагона.
 - **Розклад поїзда**: усі зупинки з прибуттям, відправленням, стоянкою і кілометражем; ділянка пасажира виділена.
+- **Склад поїзда**: вагони з типом, класом, ціною, зручностями й вільними місцями (зокрема нижніми); у картці — мініатюрна схема місць і перехід на сторінку вагонів сайту.
 - **Пам'ять розмови**: на уточнення («а який найдешевший у купе?») агент відповідає з попередніх результатів, без повторного пошуку.
 - **Пояснює, а не переписує**: дані показують UI-картки, модель додає короткий коментар і відповідає на конкретні питання.
 
@@ -115,6 +116,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 |---|---|---|
 | `search_trains(from_station, to_station, departure_date)` | пошук | Поїзди між станціями на дату, з місцями і цінами. UI-артефакт: `train_cards`. |
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | пошук | Усі зупинки поїзда. Рейс знаходиться за номером у результатах пошуку. UI-артефакт: `train_schedule`. |
+| `get_train_carriages(train_number, from_station, to_station, departure_date)` | пошук | Вагони поїзда з цінами, зручностями й вільними місцями на відрізку поїздки. Відповідь бекенду (~45 КБ) стискається приблизно до 1 КБ: вільні місця — діапазонами («1-12, 15»), плюс кількість вільних нижніх. UI-артефакт: `train_carriages`. Основа для майбутнього бронювання. |
 
 Назви станцій розпізнаються українською й англійською, зокрема скорочені («Одеса» → «Odesa-Holovna»). На одруки агент пропонує схожі назви, на неоднозначні — перепитує.
 
@@ -138,7 +140,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `thread` | `{thread_id}` | Завжди перша: id розмови. |
 | `tool_call` | `{id, tool, group, args}` | Модель вирішила викликати інструмент. |
 | `tool_result` | `{id, tool, status, preview}` | Інструмент завершився (`success` / `error`). |
-| `train_cards`, `train_schedule` | `{id, …}` | Дані для UI з артефакту інструмента. |
+| `train_cards`, `train_schedule`, `train_carriages` | `{id, …}` | Дані для UI з артефакту інструмента. |
 | `text` | `{delta}` | Наступний шматок тексту відповіді. |
 | `done` | `{usage}` | Кінець: токени (вхідні, кешовані, вихідні) і кількість викликів моделі. |
 | `error` | `{message}` | Збій посеред потоку. |
@@ -221,7 +223,8 @@ src/railway_agent/
 │   └── context.py       # AgentContext: залежності запиту
 ├── adapters/            # відповідь бекенду → компактний JSON для LLM + UI-картки
 │   ├── search.py
-│   └── schedule.py
+│   ├── schedule.py
+│   └── carriages.py
 ├── backend_client/      # async httpx-клієнт .NET API, моделі, помилки
 ├── stations/            # резолвер назв станцій (+ station_names.json)
 └── api/                 # /chat, /chat/stream, /health, /debug
@@ -236,6 +239,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 
 - Пам'ять у процесі (`InMemorySaver`): розмови зникають після перезапуску, розмову захищає лише UUID (не прив'язаний до користувача), старі розмови не видаляються.
 - `station_names.json` — ручна копія словника з бекенду.
+- Ендпоінт складу поїзда в бекенді (`get-full-train-race-info-with-bookings`) віддає дані пасажирів на зайнятих місцях. Агент їх відкидає ще під час розбору відповіді: модель клієнта не містить цього поля, і це перевіряє тест. Але сам ендпоінт варто закрити або зробити версію без персональних даних.
 - Агент лише шукає поїзди і показує розклад; купівля й повернення квитків — на сайті.
 - Коли провайдер обмежує запити (429), користувач бачить загальне повідомлення про помилку.
 
@@ -275,6 +279,7 @@ Built with **FastAPI + LangGraph + LangChain** as a separate service next to the
 
 - **Find trains** between two stations on a date: times, duration, free seats and prices by carriage type and class.
 - **Show a train's schedule**: all stops with arrival, departure, stop duration and distance; the passenger's part of the route is highlighted.
+- **Show a train's carriages**: type, class, price, amenities and free places (including lower berths), with a mini seat map and a link to the site's carriage page.
 - **Remember the conversation**: follow-up questions ("which one is cheapest in a coupe?") are answered from earlier results without searching again.
 - **Explain, not re-list**: the data is shown by the UI as cards; the model adds a short comment and answers specific questions.
 
@@ -313,13 +318,14 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 |---|---|---|
 | `search_trains(from_station, to_station, departure_date)` | search | Trains between stations on a date, with seats and prices. UI artifact: `train_cards`. |
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | search | Full stop list of a train, found by train number in the search results. UI artifact: `train_schedule`. |
+| `get_train_carriages(train_number, from_station, to_station, departure_date)` | search | Carriages with prices, amenities and free places for the passenger's trip. The ~45 KB backend response is compacted to about 1 KB (free places as ranges). UI artifact: `train_carriages`. The base for booking later. |
 
 The group (search / navigation / booking / info) colors the UI chip; the tool itself is the subgroup. Station names are resolved from Ukrainian or English, including short forms, with suggestions for typos.
 
 ## API
 
 - `POST /chat` returns the full answer.
-- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `text`, `done`, `error`.
+- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `text`, `done`, `error`.
 - `GET /health` is the liveness check.
 
 Request body: `{"message": "…", "thread_id": "<uuid> | null"}`. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.

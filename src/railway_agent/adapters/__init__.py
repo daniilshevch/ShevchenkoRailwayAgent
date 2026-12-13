@@ -1,5 +1,11 @@
 """Адаптери: перетворюють відповіді .NET API на компактний вигляд для LLM і картки для UI."""
 
+from railway_agent.adapters.carriages import (
+    CarriagesCard,
+    CompactCarriages,
+    carriages_card,
+    compact_carriages,
+)
 from railway_agent.adapters.schedule import (
     CompactSchedule,
     ScheduleCard,
@@ -15,11 +21,15 @@ from railway_agent.adapters.search import (
 )
 
 __all__ = [
+    "CarriagesCard",
+    "CompactCarriages",
     "CompactSchedule",
     "CompactSearchResult",
     "CompactTrain",
     "ScheduleCard",
     "TrainCard",
+    "carriages_card",
+    "compact_carriages",
     "compact_schedule",
     "compact_search",
     "schedule_card",

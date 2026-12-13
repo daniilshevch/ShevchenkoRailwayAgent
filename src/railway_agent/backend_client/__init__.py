@@ -8,8 +8,11 @@ from railway_agent.backend_client.errors import (
     BackendUnavailableError,
 )
 from railway_agent.backend_client.models import (
+    Carriage,
     CarriageClassStatistics,
+    CarriagePlace,
     CarriageTypeStatistics,
+    TrainRaceCarriages,
     TrainRaceSearchResult,
     TrainStop,
 )
@@ -20,8 +23,11 @@ __all__ = [
     "BackendError",
     "BackendNotFoundError",
     "BackendUnavailableError",
+    "Carriage",
+    "CarriagePlace",
     "CarriageClassStatistics",
     "CarriageTypeStatistics",
+    "TrainRaceCarriages",
     "TrainRaceSearchResult",
     "TrainStop",
 ]
