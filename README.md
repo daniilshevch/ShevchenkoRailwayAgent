@@ -16,7 +16,7 @@ AI-помічник для системи продажу залізничних 
 
 > Статус: робочий прототип, розвивається поетапно. README доповнюється разом з проєктом.
 
-<!-- TODO: скріншоти чату (картки поїздів, картка розкладу, чипи інструментів) -->
+<!-- TODO: скріншоти чату (картки поїздів, розкладу і складу поїзда, чипи інструментів) -->
 
 ---
 
@@ -99,7 +99,8 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 |---|---|
 | **Дані для UI не йдуть у модель.** Інструмент повертає `(content, artifact)`: компактний JSON для LLM і окремі дані для карток (`response_format="content_and_artifact"`). | Картки коштують 0 токенів, а числа, які малює код, модель не може перекрутити. |
 | **Адаптери стискають відповіді бекенду** (без ID і null, об'єднані прапорці, одна назва станції). | Менший контекст — менша ціна і менше помилок. |
-| **Ідентифікатори знаходить код, а не модель.** `get_train_schedule` приймає номер поїзда так, як його назвав користувач («8Ш»), і шукає рейс за точним збігом. | Менша модель непомітно підставляла ID іншого поїзда. Детермінована перевірка надійніша за правило в промпті. |
+| **Ідентифікатори знаходить код, а не модель.** Інструменти розкладу і складу приймають номер поїзда так, як його назвав користувач («8Ш»), і спільна функція шукає рейс за точним збігом. | Менша модель непомітно підставляла ID іншого поїзда. Детермінована перевірка надійніша за правило в промпті. |
+| **Персональні дані відкидаються на межі системи.** Моделі клієнта бекенду описують лише потрібні поля, решта зникає під час розбору відповіді (це перевіряє тест). | Дані інших пасажирів не потрапляють ні до LLM-провайдера, ні в UI. |
 | **Очікувані збої стають текстом для моделі** (невідома станція, немає поїздів, бекенд недоступний) з підказкою, що робити далі. | Модель пояснює проблему або перепитує, а не падає й не вигадує дані. |
 | **Залежності запиту** (`AgentContext`: клієнт бекенду, резолвер станцій, JWT) передаються через `context` LangGraph, а не в стані. | Модель не бачить і не змінює токен; агент діє рівно з правами користувача. |
 | **Пам'ять на сервері** через checkpointer за `thread_id`; модель бачить вікно з 40 останніх повідомлень. | Уточнення використовують попередні результати, а вартість довгого чату обмежена. |
@@ -239,8 +240,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 
 - Пам'ять у процесі (`InMemorySaver`): розмови зникають після перезапуску, розмову захищає лише UUID (не прив'язаний до користувача), старі розмови не видаляються.
 - `station_names.json` — ручна копія словника з бекенду.
-- Ендпоінт складу поїзда в бекенді (`get-full-train-race-info-with-bookings`) віддає дані пасажирів на зайнятих місцях. Агент їх відкидає ще під час розбору відповіді: модель клієнта не містить цього поля, і це перевіряє тест. Але сам ендпоінт варто закрити або зробити версію без персональних даних.
-- Агент лише шукає поїзди і показує розклад; купівля й повернення квитків — на сайті.
+- Агент шукає поїзди, показує розклад і склад поїзда, але ще не бронює: вибір місця, купівля й повернення квитків — на сайті.
 - Коли провайдер обмежує запити (429), користувач бачить загальне повідомлення про помилку.
 
 **Плани:**
@@ -250,7 +250,8 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 - [ ] Інструменти навігації (сторінка поїзда, схема вагона).
 - [ ] Постійна пам'ять (Postgres checkpointer), прив'язка розмов до користувачів, очищення.
 - [ ] Спостережуваність (трейси в Langfuse).
-- [ ] Бронювання з підтвердженням людиною (LangGraph `interrupt`).
+- [ ] Тимчасова резервація місця з чату: квиток потрапляє в кошик сайту.
+- [ ] Купівля квитка з підтвердженням людиною (LangGraph `interrupt`).
 - [ ] Відповіді про правила і FAQ через RAG (повернення, багаж, знижки).
 
 ---
@@ -305,7 +306,8 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 |---|---|
 | **Data for the UI never goes to the model.** Tools return `(content, artifact)`: compact JSON for the LLM and a separate payload for the cards. | Cards cost 0 tokens, and the model cannot misquote numbers that the UI renders by code. |
 | **Adapters compact backend responses** (drop IDs and nulls, merge flags, keep one station name). | Smaller context, which means lower cost and fewer mistakes. |
-| **Identifiers are resolved in code, not chosen by the model.** `get_train_schedule` takes the train number as the user said it ("8Ш") and finds the race by exact match. | A smaller model used to silently substitute another train's ID. A deterministic check beats a prompt rule. |
+| **Identifiers are resolved in code, not chosen by the model.** The schedule and carriage tools take the train number as the user said it ("8Ш"), and a shared function finds the race by exact match. | A smaller model used to silently substitute another train's ID. A deterministic check beats a prompt rule. |
+| **Personal data is dropped at the boundary.** The backend client models describe only the fields the agent needs; everything else disappears while parsing (covered by a test). | Other passengers' data reaches neither the LLM provider nor the UI. |
 | **Expected failures become text for the model** (unknown station, no trains, backend down), with a hint what to do next. | The model explains the problem or asks the user instead of failing or inventing data. |
 | **Per-request dependencies** (`AgentContext`: backend client, station resolver, user JWT) go through LangGraph `context`, not state. | The model cannot see or change the token; the agent acts with exactly the user's permissions. |
 | **Server-side memory** via a checkpointer keyed by `thread_id`; the model sees the last 40 messages. | Follow-ups use earlier tool results, and the cost of a long chat stays bounded. |
@@ -354,10 +356,10 @@ uv run pytest && uv run ruff check .                        # no network needed
 
 - Memory is in process: conversations are lost on restart and are not bound to users.
 - The station dictionary is a manual copy of the backend one.
-- The agent only searches trains and shows schedules; there is no booking yet.
+- The agent searches trains and shows schedules and carriages, but does not book yet: choosing a seat, buying and returning tickets happen on the site.
 - When the LLM provider rate-limits, the user sees a generic error message.
 
-**Next steps:** a clear rate-limit message, evals, navigation tools, persistent memory, Langfuse tracing, booking with human confirmation, and RAG over the rules and FAQ.
+**Next steps:** a clear rate-limit message, evals, navigation tools, persistent memory, Langfuse tracing, temporary seat reservation from the chat (into the site's cart), ticket purchase with human confirmation, and RAG over the rules and FAQ.
 
 ## Author
 
