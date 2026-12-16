@@ -27,7 +27,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import BaseModel, Field
 
-from railway_agent.agent import RECURSION_LIMIT, AgentContext, tool_group
+from railway_agent.agent import RECURSION_LIMIT, AgentContext, Cart, CartSeat, tool_group
 from railway_agent.agent.graph import AGENT_NODE
 from railway_agent.api.dependencies import (
     get_agent_graph,
@@ -54,12 +54,22 @@ Stations = Annotated[StationResolver, Depends(get_station_resolver)]
 Token = Annotated[str | None, Depends(get_bearer_token)]
 
 
+class CartSeatIn(BaseModel):
+    """Місце з кошика сайту: лише те, що потрібно для перевірки ліміту й дублікатів."""
+
+    train_race_id: str = Field(max_length=100)
+    carriage: int
+    place: int
+
+
 class ChatRequest(BaseModel):
     """Нове повідомлення користувача в розмові thread_id (без thread_id — нова розмова)."""
 
     # UUID, а не довільний рядок: id генерує сервер, вгадати чужий практично неможливо
     thread_id: UUID | None = None
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+    # Кошик живе в браузері, тому його стан надсилає фронтенд. Моделі він не показується
+    cart: list[CartSeatIn] = Field(default=[], max_length=20)
 
     model_config = {
         "json_schema_extra": {"examples": [{"message": "Поїзди Львів - Одеса 2 лютого 2026?"}]}
@@ -118,7 +128,8 @@ def _prepare(
     """
     thread_id = request.thread_id or uuid4()
     graph_input = {"messages": [HumanMessage(request.message)]}
-    context = AgentContext(backend=backend, stations=stations, token=token)
+    cart = Cart([CartSeat(seat.train_race_id, seat.carriage, seat.place) for seat in request.cart])
+    context = AgentContext(backend=backend, stations=stations, token=token, cart=cart)
     config = {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": str(thread_id)}}
     return thread_id, graph_input, context, config
 
@@ -202,6 +213,8 @@ async def chat_stream(
     - `tool_call`   {id, tool, group, args} — агент вирішив викликати інструмент;
     - `tool_result` {id, tool, status, preview} — інструмент відпрацював (success / error);
     - `train_cards` {id, trains} — дані для карток поїздів (моделі не надсилаються);
+    - `train_schedule`, `train_carriages` — так само дані для картки розкладу і складу;
+    - `ticket_reserved` {id, ticket, ...} — місце заброньовано, квиток треба додати в кошик;
     - `text`        {delta} — черговий шматок тексту відповіді;
     - `done`        {usage} — відповідь завершено;
     - `error`       {message} — збій посеред відповіді (HTTP-статус уже 200, тому подією).

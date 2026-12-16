@@ -18,7 +18,7 @@ content потрапляє до моделі (ToolMessage.content), artifact л�
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
@@ -27,17 +27,21 @@ from pydantic import BaseModel, Field
 from railway_agent.adapters import (
     carriages_card,
     compact_carriages,
+    compact_reservation,
     compact_schedule,
     compact_search,
+    reservation_card,
     schedule_card,
     train_cards,
 )
 from railway_agent.adapters.search import ukrainian_train_number
-from railway_agent.agent.context import AgentContext
+from railway_agent.agent.context import AgentContext, CartSeat
+from railway_agent.agent.seats import SeatWish, describe_alternatives, free_types, pick_seat
 from railway_agent.backend_client import (
     BackendAuthError,
     BackendError,
     BackendNotFoundError,
+    BackendUnavailableError,
     TrainRaceSearchResult,
 )
 from railway_agent.stations import AmbiguousStationError, Station, StationNotResolvedError
@@ -377,7 +381,167 @@ async def get_train_carriages(
     return output.text, output.ui
 
 
-TOOLS = [search_trains, get_train_schedule, get_train_carriages]
+# Ліміт кошика сайту (maxTicketsInCart у TicketBookingProcessingService.js)
+MAX_CART_TICKETS = 4
+
+
+async def run_reserve_seat(
+    ctx: AgentContext,
+    train_number: str,
+    from_station: str,
+    to_station: str,
+    departure_date: date,
+    wish: SeatWish,
+) -> ToolOutput:
+    """Тимчасова бронь місця -> короткий JSON + квиток для кошика сайту, або пояснення.
+
+    Рейс і місце знаходить код (_find_race, pick_seat), модель передає лише побажання.
+    """
+    if ctx.token is None:
+        return ToolOutput(
+            "Користувач не увійшов в акаунт, тому бронювання неможливе. Нічого не заброньовано. "
+            "Попроси його увійти на сайті (кнопка входу вгорі) і повторити прохання."
+        )
+    trip = _resolve_trip(ctx, from_station, to_station)
+    if isinstance(trip, ToolOutput):
+        return trip
+    async with ctx.cart.lock:  # паралельні броні — по черзі, див. Cart
+        return await _reserve(ctx, train_number, *trip, departure_date, wish)
+
+
+async def _reserve(
+    ctx: AgentContext,
+    train_number: str,
+    start: Station,
+    end: Station,
+    departure_date: date,
+    wish: SeatWish,
+) -> ToolOutput:
+    if len(ctx.cart.seats) >= MAX_CART_TICKETS:
+        return ToolOutput(
+            f"У кошику користувача вже {MAX_CART_TICKETS} квитки — це максимум. Нічого не "
+            "заброньовано. Запропонуй оформити їх або прибрати зайвий з кошика."
+        )
+    try:
+        race = await _find_race(ctx, train_number, start, end, departure_date)
+        if isinstance(race, ToolOutput):
+            return race
+        full = await ctx.backend.get_train_carriages(
+            race.train_race_id, start.english, end.english, ctx.token
+        )
+    except BackendError as error:
+        return ToolOutput(_backend_error_text(error, "вільні місця"))
+
+    carriages = full.carriage_statistics_list
+    in_cart = {
+        (s.carriage, s.place) for s in ctx.cart.seats if s.train_race_id == race.train_race_id
+    }
+    if (wish.carriage_number, wish.place) in in_cart:
+        return ToolOutput(
+            f"Місце {wish.place} у вагоні {wish.carriage_number} вже в кошику користувача. "
+            "Запропонуй перейти до оформлення."
+        )
+
+    types = free_types(carriages, wish)
+    if wish.carriage_type is None and wish.carriage_number is None and len(types) > 1:
+        options = ", ".join(f"{name} (від {price} грн)" for name, price in types.items())
+        return ToolOutput(
+            f"Нічого не заброньовано: тип вагона не названо, а в поїзді є {options}. "
+            "Запитай користувача, який тип обрати. Якщо він уже сказав, що байдуже або "
+            "найдешевше, — виклич інструмент ще раз із найдешевшим типом."
+        )
+
+    seat = pick_seat(carriages, wish, in_cart)
+    if seat is None:
+        alternatives = describe_alternatives(carriages, wish)
+        return ToolOutput(
+            f"Нічого не заброньовано: вільного місця за умовами ({wish.describe()}) немає. "
+            + (f"Вільно: {alternatives}. " if alternatives else "Вільних місць у поїзді немає. ")
+            + "Запропонуй варіанти, але НЕ бронюй інше місце без згоди користувача."
+        )
+
+    number = seat.carriage.carriage_position_in_squad
+    try:
+        reservation = await ctx.backend.reserve_ticket(
+            race.train_race_id, start.english, end.english, number, seat.place, ctx.token
+        )
+    except BackendAuthError:
+        return ToolOutput(
+            "Нічого не заброньовано: вхід користувача недійсний або прострочений. "
+            "Попроси його увійти на сайті ще раз."
+        )
+    except BackendUnavailableError:
+        return ToolOutput(
+            f"Система бронювання не підтвердила бронь місця {seat.place} у вагоні {number}. "
+            "Не стверджуй, що місце заброньовано, і не повторюй спробу сам: запропонуй "
+            "спробувати за кілька хвилин."
+        )
+    except BackendError:
+        return ToolOutput(
+            f"Нічого не заброньовано: система відмовила в броні місця {seat.place} у вагоні "
+            f"{number}, найімовірніше його щойно зайняли. Запропонуй обрати інше."
+        )
+
+    ctx.cart.seats.append(CartSeat(race.train_race_id, number, seat.place))
+    args = (full, seat.carriage, reservation, ctx.stations)
+    return ToolOutput(
+        text=compact_reservation(*args).to_llm_json(),
+        ui={"type": "ticket_reserved", **reservation_card(*args).model_dump(mode="json")},
+    )
+
+
+class ReserveSeatArgs(GetTrainCarriagesArgs):
+    carriage_type: Literal["Купе", "СВ", "Плацкарт"] | None = Field(
+        default=None, description="Тип вагона, якщо користувач його назвав"
+    )
+    carriage_class: str | None = Field(
+        default=None, description="Клас вагона (A, B, C, S), якщо користувач його назвав"
+    )
+    berth: Literal["нижнє", "верхнє"] | None = Field(
+        default=None, description="Нижнє чи верхнє місце, якщо це важливо користувачу"
+    )
+    carriage_number: int | None = Field(
+        default=None, description="Номер вагона, якщо користувач його назвав"
+    )
+    place: int | None = Field(default=None, description="Номер місця, якщо користувач його назвав")
+
+
+@tool("reserve_seat", args_schema=ReserveSeatArgs, response_format="content_and_artifact")
+async def reserve_seat(
+    train_number: str,
+    from_station: str,
+    to_station: str,
+    departure_date: date,
+    runtime: ToolRuntime[AgentContext],
+    carriage_type: str | None = None,
+    carriage_class: str | None = None,
+    berth: str | None = None,
+    carriage_number: int | None = None,
+    place: int | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Тимчасово бронює ОДНЕ місце в поїзді й кладе квиток у кошик користувача на сайті.
+
+    Викликай ЛИШЕ коли користувач прямо просить забронювати, зарезервувати або взяти місце.
+    На питання про вільні місця чи ціни не викликай. Додаткове підтвердження не потрібне:
+    бронь безкоштовна і сама спливає за кілька хвилин. Це ще не купівля.
+
+    Передавай усі умови, які назвав користувач, і лише їх: місце під ці умови підбере
+    інструмент (найдешевше). Не вигадуй вагон чи номер місця. Виняток — побажання, для яких
+    немає параметра («з кондиціонером», «поруч»): тоді обери вагон і місце зі складу поїзда.
+    Для кількох місць зроби окремий виклик на кожне.
+
+    Відповідь — JSON зі status "reserved": вагон, місце, полиця (berth), ціна в гривнях
+    і reserved_until — до котрої години діє бронь. Якщо замість JSON прийшов текст —
+    місце НЕ заброньовано; там пояснення і що робити далі.
+    """
+    wish = SeatWish(carriage_type, carriage_class, berth, carriage_number, place)
+    output = await run_reserve_seat(
+        runtime.context, train_number, from_station, to_station, departure_date, wish
+    )
+    return output.text, output.ui
+
+
+TOOLS = [search_trains, get_train_schedule, get_train_carriages, reserve_seat]
 
 
 class ToolGroup(StrEnum):
@@ -390,7 +554,7 @@ class ToolGroup(StrEnum):
 
     SEARCH = "search"  # пошук даних: поїзди, розклад, склад поїзда (вагони й місця)
     NAVIGATION = "navigation"  # перехід на сторінки сайту: рейс, схема вагонів
-    BOOKING = "booking"  # мої квитки, кошик, повернення
+    BOOKING = "booking"  # тимчасова бронь; далі — мої квитки, повернення
     INFO = "info"  # довідка: правила, пільги, багаж (далі — RAG)
 
 
@@ -399,6 +563,7 @@ TOOL_GROUPS: dict[str, ToolGroup] = {
     search_trains.name: ToolGroup.SEARCH,
     get_train_schedule.name: ToolGroup.SEARCH,
     get_train_carriages.name: ToolGroup.SEARCH,
+    reserve_seat.name: ToolGroup.BOOKING,
 }
 
 

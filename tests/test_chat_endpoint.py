@@ -13,6 +13,7 @@ import pytest
 from fakes import ScriptedModel
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
+from test_reserve_tool import FakeBackend
 
 from railway_agent.api.dependencies import get_backend_client, get_chat_model
 from railway_agent.backend_client import BackendClient
@@ -216,3 +217,43 @@ def test_missing_llm_configuration_returns_503(monkeypatch) -> None:
     with TestClient(create_app(Settings())) as client:
         response = client.post("/chat", json={"message": "Привіт"})
     assert response.status_code == 503
+
+
+def test_cart_from_request_reaches_tool_and_reservation_is_streamed() -> None:
+    """Кошик із тіла запиту доходить до інструмента, а бронь — до фронтенду окремою подією."""
+    call = {
+        "name": "reserve_seat",
+        "args": {
+            "train_number": "8Ш",
+            "from_station": "Одеса",
+            "to_station": "Львів",
+            "departure_date": "2026-02-02",
+            "carriage_number": 3,
+            "berth": "нижнє",
+        },
+        "id": "call_1",
+    }
+    backend = FakeBackend()
+    model = ScriptedModel(
+        messages=iter([AIMessage(content="", tool_calls=[call]), AIMessage(content="Готово.")]),
+        received=[],
+    )
+    app = create_app(Settings())
+    app.dependency_overrides[get_chat_model] = lambda: model
+    app.dependency_overrides[get_backend_client] = lambda: BackendClient(
+        httpx.AsyncClient(base_url="http://backend:8080", transport=httpx.MockTransport(backend))
+    )
+    cart = [{"train_race_id": "8SH_2026_02_02", "carriage": 3, "place": 5}]
+    with TestClient(app) as client:
+        events = stream(
+            client,
+            {"message": "Забронюй нижнє у вагоні 3", "cart": cart},
+            {"Authorization": "Bearer jwt-1"},
+        )
+
+    by_kind = dict(events)
+    assert by_kind["tool_call"]["group"] == "booking"
+    assert by_kind["ticket_reserved"]["ticket"]["place_in_carriage"] == 7  # 5 — уже в кошику
+    # artifact лишається в ToolMessage, але провайдеру LLM надсилається тільки content
+    assert "guid-secret" not in str([m.content for call in model.received for m in call])
+    assert "guid-secret" not in by_kind["tool_result"]["preview"]

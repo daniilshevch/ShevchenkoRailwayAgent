@@ -14,7 +14,7 @@ import httpx
 from test_tools import FIXTURE as SEARCH_FIXTURE
 from test_tools import make_ctx, must_not_call
 
-from railway_agent.adapters.carriages import _ranges
+from railway_agent.adapters.carriages import ranges
 from railway_agent.agent import run_get_train_carriages
 
 CARRIAGES_FIXTURE = Path(__file__).parent / "fixtures" / "carriages_21sh_odesa_lviv_2026_12_12.json"
@@ -154,6 +154,6 @@ async def test_unknown_station_does_not_call_backend() -> None:
 
 
 def test_ranges() -> None:
-    assert _ranges([]) == ""
-    assert _ranges([7]) == "7"
-    assert _ranges([1, 2, 3, 5, 7, 8]) == "1-3, 5, 7-8"
+    assert ranges([]) == ""
+    assert ranges([7]) == "7"
+    assert ranges([1, 2, 3, 5, 7, 8]) == "1-3, 5, 7-8"

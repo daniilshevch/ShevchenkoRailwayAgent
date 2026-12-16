@@ -6,6 +6,12 @@ from railway_agent.adapters.carriages import (
     carriages_card,
     compact_carriages,
 )
+from railway_agent.adapters.reservation import (
+    CompactReservation,
+    ReservationCard,
+    compact_reservation,
+    reservation_card,
+)
 from railway_agent.adapters.schedule import (
     CompactSchedule,
     ScheduleCard,
@@ -23,15 +29,19 @@ from railway_agent.adapters.search import (
 __all__ = [
     "CarriagesCard",
     "CompactCarriages",
+    "CompactReservation",
     "CompactSchedule",
     "CompactSearchResult",
     "CompactTrain",
+    "ReservationCard",
     "ScheduleCard",
     "TrainCard",
     "carriages_card",
     "compact_carriages",
+    "compact_reservation",
     "compact_schedule",
     "compact_search",
+    "reservation_card",
     "schedule_card",
     "train_cards",
 ]

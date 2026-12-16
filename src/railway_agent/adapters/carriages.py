@@ -36,6 +36,13 @@ _AMENITIES = {
 _HAS_UPPER_BERTHS = {"Coupe", "Platskart"}
 
 
+def berth_of(carriage_type: str, place: int) -> str | None:
+    """«нижнє» / «верхнє» для місця; None — тип вагона нам невідомий."""
+    if carriage_type in _HAS_UPPER_BERTHS:
+        return "нижнє" if place % 2 == 1 else "верхнє"
+    return "нижнє" if carriage_type == "SV" else None
+
+
 def _amenity_keys(carriage: Carriage) -> list[str]:
     flags = {
         "air_conditioning": carriage.air_conditioning,
@@ -47,11 +54,11 @@ def _amenity_keys(carriage: Carriage) -> list[str]:
     return [key for key, available in flags.items() if available]
 
 
-def _free_numbers(carriage: Carriage) -> list[int]:
+def free_numbers(carriage: Carriage) -> list[int]:
     return sorted(p.place_in_carriage for p in carriage.places_availability_list if p.is_free)
 
 
-def _ranges(numbers: list[int]) -> str:
+def ranges(numbers: list[int]) -> str:
     """[1, 2, 3, 5, 7, 8] -> "1-3, 5, 7-8": так модель бачить усі вільні місця коротко."""
     parts: list[str] = []
     start = prev = None
@@ -101,7 +108,7 @@ class CompactCarriages(BaseModel):
 
 
 def _compact_carriage(carriage: Carriage) -> CompactCarriage:
-    free = _free_numbers(carriage)
+    free = free_numbers(carriage)
     return CompactCarriage(
         number=carriage.carriage_position_in_squad,
         type=CARRIAGE_TYPES_UA.get(carriage.carriage_type, carriage.carriage_type),
@@ -114,7 +121,7 @@ def _compact_carriage(carriage: Carriage) -> CompactCarriage:
             if carriage.carriage_type in _HAS_UPPER_BERTHS
             else None
         ),
-        free_places=_ranges(free) or None,
+        free_places=ranges(free) or None,
         amenities=[_AMENITIES[key] for key in _amenity_keys(carriage)] or None,
     )
 

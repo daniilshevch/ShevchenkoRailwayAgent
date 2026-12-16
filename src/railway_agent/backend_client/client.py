@@ -22,6 +22,7 @@ from railway_agent.backend_client.errors import (
     BackendUnavailableError,
 )
 from railway_agent.backend_client.models import (
+    TicketReservation,
     TrainRaceCarriages,
     TrainRaceSearchResult,
     TrainStop,
@@ -116,10 +117,41 @@ class BackendClient:
         data = await self._get(path, params={}, token=token)
         return TrainRaceCarriages.model_validate(data)
 
+    async def reserve_ticket(
+        self,
+        train_race_id: str,
+        starting_station: str,
+        ending_station: str,
+        carriage_number: int,
+        place: int,
+        token: str,
+    ) -> TicketReservation:
+        """Тимчасово бронює місце за власником токена; через кілька хвилин бронь спливає сама.
+
+        Місце вже зайняте -> BackendError (4xx). BackendUnavailableError не гарантує, що броні
+        немає: запит міг виконатися, а відповідь — загубитися. Тому автоматично не повторюємо.
+        """
+        data = await self._request(
+            "POST",
+            "/Client-API/CompleteTicketBookingProcessing/Initialize-Ticket-Booking",
+            token=token,
+            json={
+                "train_route_on_date_id": train_race_id,
+                "passenger_carriage_position_in_squad": carriage_number,
+                "starting_station_title": starting_station,
+                "ending_station_title": ending_station,
+                "place_in_carriage": place,
+            },
+        )
+        return TicketReservation.model_validate(data)
+
     async def _get(self, path: str, params: dict[str, str], token: str | None) -> Any:
+        return await self._request("GET", path, token=token, params=params)
+
+    async def _request(self, method: str, path: str, token: str | None, **kwargs: Any) -> Any:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
-            response = await self._http.get(path, params=params, headers=headers)
+            response = await self._http.request(method, path, headers=headers, **kwargs)
         except httpx.TimeoutException as error:
             raise BackendUnavailableError(f"Бекенд не відповів вчасно: {path}") from error
         except httpx.TransportError as error:

@@ -1,0 +1,114 @@
+"""Підбір місця за побажаннями користувача — звичайний код, без LLM і без звернень до бекенду.
+
+Модель лише передає побажання (тип, клас, нижнє/верхнє, вагон, місце), а відповідність
+УСІМ умовам гарантує код: модель могла б помилитися з парністю місця чи класом вагона.
+Саму бронь робить .NET: тут тільки обираємо, який вагон і місце йому надіслати.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from railway_agent.adapters.carriages import CARRIAGE_TYPES_UA, berth_of, free_numbers, ranges
+from railway_agent.backend_client import Carriage
+
+_CLASS_TO_LATIN = str.maketrans("АВСЅ", "ABCS")  # кирилиця, схожа на латиницю
+# Бокові місця плацкарту: гірші за інші, тож за однакової ціни обираються останніми
+_FIRST_SIDE_PLACE = 37
+
+
+@dataclass(frozen=True)
+class SeatWish:
+    """Побажання до місця; None — байдуже. Типи й полиці — українською, як їх передає модель."""
+
+    carriage_type: str | None = None  # Купе / СВ / Плацкарт
+    carriage_class: str | None = None  # A / B / C / S
+    berth: str | None = None  # нижнє / верхнє
+    carriage_number: int | None = None
+    place: int | None = None
+
+    def matches_carriage(self, carriage: Carriage) -> bool:
+        wanted_class = (self.carriage_class or "").strip().upper().translate(_CLASS_TO_LATIN)
+        return (
+            (self.carriage_type is None or _type_ua(carriage) == self.carriage_type)
+            and (not wanted_class or carriage.carriage_quality_class == wanted_class)
+            and (
+                self.carriage_number is None
+                or carriage.carriage_position_in_squad == self.carriage_number
+            )
+        )
+
+    def matches_place(self, carriage: Carriage, place: int) -> bool:
+        return (self.place is None or place == self.place) and (
+            self.berth is None or berth_of(carriage.carriage_type, place) == self.berth
+        )
+
+    def describe(self) -> str:
+        parts = [
+            self.carriage_type,
+            f"клас {self.carriage_class}" if self.carriage_class else None,
+            f"{self.berth} місце" if self.berth else None,
+            f"вагон {self.carriage_number}" if self.carriage_number is not None else None,
+            f"місце {self.place}" if self.place is not None else None,
+        ]
+        return ", ".join(part for part in parts if part) or "будь-яке місце"
+
+
+@dataclass(frozen=True)
+class Seat:
+    carriage: Carriage
+    place: int
+
+
+def _type_ua(carriage: Carriage) -> str:
+    return CARRIAGE_TYPES_UA.get(carriage.carriage_type, carriage.carriage_type)
+
+
+def pick_seat(
+    carriages: Iterable[Carriage], wish: SeatWish, taken: set[tuple[int, int]]
+) -> Seat | None:
+    """Найдешевше вільне місце, що відповідає всім умовам; None — такого немає.
+
+    taken — (вагон, місце), які вже лежать у кошику користувача: для бекенду вони ще
+    можуть бути вільними, але брати їх удруге не можна.
+    """
+    candidates = [
+        Seat(carriage, place)
+        for carriage in carriages
+        if wish.matches_carriage(carriage)
+        for place in free_numbers(carriage)
+        if wish.matches_place(carriage, place)
+        and (carriage.carriage_position_in_squad, place) not in taken
+    ]
+
+    def preference(seat: Seat) -> tuple[float, bool, int, int]:
+        is_side = seat.carriage.carriage_type == "Platskart" and seat.place >= _FIRST_SIDE_PLACE
+        carriage_number = seat.carriage.carriage_position_in_squad
+        return seat.carriage.ticket_price, is_side, carriage_number, seat.place
+
+    return min(candidates, key=preference, default=None)
+
+
+def free_types(carriages: Iterable[Carriage], wish: SeatWish) -> dict[str, int]:
+    """Типи вагонів, де є місця за побажанням: {"Купе": мінімальна ціна, ...}."""
+    prices: dict[str, int] = {}
+    for carriage in carriages:
+        if wish.matches_carriage(carriage) and any(
+            wish.matches_place(carriage, place) for place in free_numbers(carriage)
+        ):
+            price = round(carriage.ticket_price)
+            name = _type_ua(carriage)
+            prices[name] = min(price, prices.get(name, price))
+    return prices
+
+
+def describe_alternatives(carriages: Iterable[Carriage], wish: SeatWish) -> str:
+    """Що вільно поруч із побажанням: спершу ті самі вагони, інакше — решта поїзда."""
+    with_free = [c for c in carriages if free_numbers(c)]
+    same = [c for c in with_free if wish.matches_carriage(c)]
+    options = [
+        f"вагон {c.carriage_position_in_squad} ({_type_ua(c)}, "
+        f"клас {c.carriage_quality_class or '—'}, {round(c.ticket_price)} грн): "
+        f"місця {ranges(free_numbers(c))}"
+        for c in (same or with_free)
+    ]
+    return "; ".join(options)

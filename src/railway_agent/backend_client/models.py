@@ -109,3 +109,18 @@ class TrainRaceCarriages(TrainRaceSearchResult):
     """
 
     carriage_statistics_list: list[Carriage] = []
+
+
+class TicketReservation(BaseModel):
+    """Тимчасова бронь місця (ExternalOutputMediatorTicketBookingDto).
+
+    Час броні лишаємо рядком: кошик сайту надсилає його назад у .NET, тож формат міняти не можна.
+    """
+
+    id: int
+    full_ticket_id: str
+    user_id: int
+    passenger_carriage_id: str
+    place_in_carriage: int
+    booking_initialization_time: str | None = None
+    booking_expiration_time: str

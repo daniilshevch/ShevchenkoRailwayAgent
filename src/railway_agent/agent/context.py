@@ -5,10 +5,33 @@
 наприклад, JWT береться із заголовка запиту користувача, а не з аргументів інструмента.
 """
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, field
 
 from railway_agent.backend_client import BackendClient
 from railway_agent.stations import StationResolver
+
+
+@dataclass(frozen=True)
+class CartSeat:
+    """Місце, яке вже лежить у кошику користувача."""
+
+    train_race_id: str
+    carriage: int
+    place: int
+
+
+@dataclass
+class Cart:
+    """Кошик на час одного запиту. Справжній кошик живе в браузері: фронтенд надсилає його стан.
+
+    Модель може попросити кілька броней одразу, і ToolNode виконає їх паралельно. lock ставить
+    їх у чергу, а щойно заброньоване місце додається в seats: інакше два виклики обрали б
+    те саме місце або разом перевищили ліміт.
+    """
+
+    seats: list[CartSeat] = field(default_factory=list)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 @dataclass(frozen=True)
@@ -17,3 +40,4 @@ class AgentContext:
     stations: StationResolver
     # JWT поточного користувача (None — анонімний). Пересилається в .NET API як є.
     token: str | None = None
+    cart: Cart = field(default_factory=Cart)
