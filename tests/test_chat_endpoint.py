@@ -257,3 +257,37 @@ def test_cart_from_request_reaches_tool_and_reservation_is_streamed() -> None:
     # artifact лишається в ToolMessage, але провайдеру LLM надсилається тільки content
     assert "guid-secret" not in str([m.content for call in model.received for m in call])
     assert "guid-secret" not in by_kind["tool_result"]["preview"]
+
+
+def test_several_reservations_from_one_call_become_separate_events() -> None:
+    call = {
+        "name": "reserve_seat",
+        "args": {
+            "train_number": "8Ш",
+            "from_station": "Одеса",
+            "to_station": "Львів",
+            "departure_date": "2026-02-02",
+            "carriage_number": 3,
+            "berth": "нижнє",
+            "count": 2,
+        },
+        "id": "call_1",
+    }
+    model = ScriptedModel(
+        messages=iter([AIMessage(content="", tool_calls=[call]), AIMessage(content="Готово.")]),
+        received=[],
+    )
+    backend = FakeBackend()
+    app = create_app(Settings())
+    app.dependency_overrides[get_chat_model] = lambda: model
+    app.dependency_overrides[get_backend_client] = lambda: BackendClient(
+        httpx.AsyncClient(base_url="http://backend:8080", transport=httpx.MockTransport(backend))
+    )
+    with TestClient(app) as client:
+        events = stream(
+            client, {"message": "Забронюй 2 нижніх у вагоні 3"}, {"Authorization": "Bearer jwt-1"}
+        )
+
+    reserved = [data for kind, data in events if kind == "ticket_reserved"]
+    assert [data["id"] for data in reserved] == ["call_1:0", "call_1:1"]
+    assert [data["ticket"]["place_in_carriage"] for data in reserved] == [5, 7]

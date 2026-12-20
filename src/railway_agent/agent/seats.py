@@ -88,6 +88,77 @@ def pick_seat(
     return min(candidates, key=preference, default=None)
 
 
+# Місць у купе (відсіку): купе 1 — місця 1-4, купе 2 — 5-8 ...; у СВ по два
+_COMPARTMENT_SIZE = {"Coupe": 4, "Platskart": 4, "SV": 2}
+
+
+def compartment_of(carriage_type: str, place: int) -> int | None:
+    """Номер купе (відсіку) місця; None — тип невідомий або бокове місце плацкарту.
+
+    Бокові місця плацкарту (37+) нумеруються окремо від відсіків, тож до групи «разом»
+    не входять.
+    """
+    size = _COMPARTMENT_SIZE.get(carriage_type)
+    if size is None or (carriage_type == "Platskart" and place >= _FIRST_SIDE_PLACE):
+        return None
+    return (place - 1) // size + 1
+
+
+def compartment_name(carriage: Carriage) -> str:
+    return "відсік" if carriage.carriage_type == "Platskart" else "купе"
+
+
+def _free_by_compartment(
+    carriages: Iterable[Carriage], wish: SeatWish, taken: set[tuple[int, int]]
+) -> dict[tuple[int, int], list[Seat]]:
+    """{(вагон, купе): вільні місця за побажанням}, крім тих, що вже в кошику."""
+    groups: dict[tuple[int, int], list[Seat]] = {}
+    for carriage in carriages:
+        if not wish.matches_carriage(carriage):
+            continue
+        number = carriage.carriage_position_in_squad
+        for place in free_numbers(carriage):
+            compartment = compartment_of(carriage.carriage_type, place)
+            if (
+                compartment is not None
+                and wish.matches_place(carriage, place)
+                and (number, place) not in taken
+            ):
+                groups.setdefault((number, compartment), []).append(Seat(carriage, place))
+    return groups
+
+
+def pick_compartment(
+    carriages: Iterable[Carriage], wish: SeatWish, taken: set[tuple[int, int]], count: int
+) -> list[Seat] | None:
+    """count вільних місць за побажанням в ОДНОМУ купе; None — такого купе немає.
+
+    Купе — у найдешевшому вагоні, далі з меншим номером; у купе спершу нижні місця.
+    """
+    groups = _free_by_compartment(carriages, wish, taken)
+    fitting = [(key, seats) for key, seats in groups.items() if len(seats) >= count]
+    if not fitting:
+        return None
+    _, seats = min(fitting, key=lambda item: (item[1][0].carriage.ticket_price, item[0]))
+    lower_first = sorted(seats, key=lambda seat: (seat.place % 2 == 0, seat.place))
+    return sorted(lower_first[:count], key=lambda seat: seat.place)
+
+
+def describe_compartments(
+    carriages: Iterable[Carriage], wish: SeatWish, taken: set[tuple[int, int]], limit: int = 3
+) -> str:
+    """Купе з найбільшою кількістю вільних місць за побажанням: «вагон 5, купе 2: 6, 8»."""
+    groups = sorted(
+        _free_by_compartment(carriages, wish, taken).items(),
+        key=lambda item: (-len(item[1]), item[1][0].carriage.ticket_price, item[0]),
+    )
+    return "; ".join(
+        f"вагон {number}, {compartment_name(seats[0].carriage)} {compartment}: "
+        f"місця {', '.join(str(seat.place) for seat in seats)}"
+        for (number, compartment), seats in groups[:limit]
+    )
+
+
 def free_types(carriages: Iterable[Carriage], wish: SeatWish) -> dict[str, int]:
     """Типи вагонів, де є місця за побажанням: {"Купе": мінімальна ціна, ...}."""
     prices: dict[str, int] = {}

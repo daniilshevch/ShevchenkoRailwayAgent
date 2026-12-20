@@ -15,7 +15,7 @@ content потрапляє до моделі (ToolMessage.content), artifact л�
 модель читає, щоб вирішити, коли і як його викликати, — це фактично частина промпта.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 from typing import Any, Literal
@@ -36,12 +36,21 @@ from railway_agent.adapters import (
 )
 from railway_agent.adapters.search import ukrainian_train_number
 from railway_agent.agent.context import AgentContext, CartSeat
-from railway_agent.agent.seats import SeatWish, describe_alternatives, free_types, pick_seat
+from railway_agent.agent.seats import (
+    SeatWish,
+    describe_alternatives,
+    describe_compartments,
+    free_types,
+    pick_compartment,
+    pick_seat,
+)
 from railway_agent.backend_client import (
     BackendAuthError,
     BackendError,
     BackendNotFoundError,
     BackendUnavailableError,
+    Carriage,
+    TrainRaceCarriages,
     TrainRaceSearchResult,
 )
 from railway_agent.stations import AmbiguousStationError, Station, StationNotResolvedError
@@ -50,7 +59,8 @@ from railway_agent.stations import AmbiguousStationError, Station, StationNotRes
 @dataclass(frozen=True)
 class ToolOutput:
     text: str  # для моделі
-    ui: dict[str, Any] | None = None  # для фронтенду (artifact); None — показувати нічого
+    # для фронтенду (artifact): словник — одна подія, список — кілька; None — нічого
+    ui: dict[str, Any] | list[dict[str, Any]] | None = None
 
 
 def _resolve_trip(
@@ -392,11 +402,19 @@ async def run_reserve_seat(
     to_station: str,
     departure_date: date,
     wish: SeatWish,
+    count: int = 1,
+    same_compartment: bool = False,
 ) -> ToolOutput:
-    """Тимчасова бронь місця -> короткий JSON + квиток для кошика сайту, або пояснення.
+    """Тимчасова бронь місць -> короткий JSON + квитки для кошика сайту, або пояснення.
 
-    Рейс і місце знаходить код (_find_race, pick_seat), модель передає лише побажання.
+    Рейс і місця знаходить код (_find_race, pick_seat), модель передає лише побажання
+    й кількість: скільки разів бронювати, рахує код, а не LLM.
     """
+    if count > 1 and wish.place is not None:
+        return ToolOutput(
+            "Нічого не заброньовано: конкретний номер місця (place) передають лише з count=1. "
+            "Для кількох названих місць зроби окремий виклик на кожне."
+        )
     if ctx.token is None:
         return ToolOutput(
             "Користувач не увійшов в акаунт, тому бронювання неможливе. Нічого не заброньовано. "
@@ -406,7 +424,36 @@ async def run_reserve_seat(
     if isinstance(trip, ToolOutput):
         return trip
     async with ctx.cart.lock:  # паралельні броні — по черзі, див. Cart
-        return await _reserve(ctx, train_number, *trip, departure_date, wish)
+        wishes = [wish] * count
+        if same_compartment and count > 1:
+            # спершу код обирає купе, далі бронює саме ці місця тим самим шляхом, що й одне
+            group = await _plan_compartment(ctx, train_number, *trip, departure_date, wish, count)
+            if isinstance(group, ToolOutput):
+                return group
+            wishes = group
+        reserved: list[ToolOutput] = []
+        for seat_wish in wishes:
+            output = await _reserve(ctx, train_number, *trip, departure_date, seat_wish)
+            if output.ui is None:  # не вдалося — далі не пробуємо, пояснення передаємо моделі
+                return _combine(reserved, count, output)
+            reserved.append(output)
+        return _combine(reserved, count)
+
+
+def _combine(
+    reserved: list[ToolOutput], count: int, failure: ToolOutput | None = None
+) -> ToolOutput:
+    """Результати кількох броней -> одна відповідь: усі JSON для моделі, усі картки для UI."""
+    if not reserved:
+        assert failure is not None  # хоча б одна спроба була: або бронь, або пояснення
+        return failure
+    if count == 1:
+        return reserved[0]
+    lines = [f"Заброньовано {len(reserved)} з {count} місць:"]
+    lines += [output.text for output in reserved]
+    if failure is not None:
+        lines.append(f"Решту НЕ заброньовано: {failure.text}")
+    return ToolOutput("\n".join(lines), ui=[output.ui for output in reserved])
 
 
 async def _reserve(
@@ -422,34 +469,21 @@ async def _reserve(
             f"У кошику користувача вже {MAX_CART_TICKETS} квитки — це максимум. Нічого не "
             "заброньовано. Запропонуй оформити їх або прибрати зайвий з кошика."
         )
-    try:
-        race = await _find_race(ctx, train_number, start, end, departure_date)
-        if isinstance(race, ToolOutput):
-            return race
-        full = await ctx.backend.get_train_carriages(
-            race.train_race_id, start.english, end.english, ctx.token
-        )
-    except BackendError as error:
-        return ToolOutput(_backend_error_text(error, "вільні місця"))
-
+    loaded = await _load_carriages(ctx, train_number, start, end, departure_date)
+    if isinstance(loaded, ToolOutput):
+        return loaded
+    race, full = loaded
     carriages = full.carriage_statistics_list
-    in_cart = {
-        (s.carriage, s.place) for s in ctx.cart.seats if s.train_race_id == race.train_race_id
-    }
+    in_cart = _in_cart(ctx, race.train_race_id)
     if (wish.carriage_number, wish.place) in in_cart:
         return ToolOutput(
             f"Місце {wish.place} у вагоні {wish.carriage_number} вже в кошику користувача. "
             "Запропонуй перейти до оформлення."
         )
 
-    types = free_types(carriages, wish)
-    if wish.carriage_type is None and wish.carriage_number is None and len(types) > 1:
-        options = ", ".join(f"{name} (від {price} грн)" for name, price in types.items())
-        return ToolOutput(
-            f"Нічого не заброньовано: тип вагона не названо, а в поїзді є {options}. "
-            "Запитай користувача, який тип обрати. Якщо він уже сказав, що байдуже або "
-            "найдешевше, — виклич інструмент ще раз із найдешевшим типом."
-        )
+    question = _type_question(carriages, wish)
+    if question is not None:
+        return question
 
     seat = pick_seat(carriages, wish, in_cart)
     if seat is None:
@@ -490,6 +524,86 @@ async def _reserve(
     )
 
 
+async def _load_carriages(
+    ctx: AgentContext, train_number: str, start: Station, end: Station, departure_date: date
+) -> tuple[TrainRaceSearchResult, TrainRaceCarriages] | ToolOutput:
+    """Рейс за номером поїзда + свіжий склад з вільними місцями, або пояснення для моделі."""
+    try:
+        race = await _find_race(ctx, train_number, start, end, departure_date)
+        if isinstance(race, ToolOutput):
+            return race
+        full = await ctx.backend.get_train_carriages(
+            race.train_race_id, start.english, end.english, ctx.token
+        )
+    except BackendError as error:
+        return ToolOutput(_backend_error_text(error, "вільні місця"))
+    return race, full
+
+
+def _in_cart(ctx: AgentContext, train_race_id: str) -> set[tuple[int, int]]:
+    return {(s.carriage, s.place) for s in ctx.cart.seats if s.train_race_id == train_race_id}
+
+
+def _type_question(carriages: list[Carriage], wish: SeatWish) -> ToolOutput | None:
+    """Тип вагона не названо, а в поїзді їх кілька — спершу треба запитати користувача."""
+    types = free_types(carriages, wish)
+    if wish.carriage_type is None and wish.carriage_number is None and len(types) > 1:
+        options = ", ".join(f"{name} (від {price} грн)" for name, price in types.items())
+        return ToolOutput(
+            f"Нічого не заброньовано: тип вагона не названо, а в поїзді є {options}. "
+            "Запитай користувача, який тип обрати. Якщо він уже сказав, що байдуже або "
+            "найдешевше, — виклич інструмент ще раз із найдешевшим типом."
+        )
+    return None
+
+
+async def _plan_compartment(
+    ctx: AgentContext,
+    train_number: str,
+    start: Station,
+    end: Station,
+    departure_date: date,
+    wish: SeatWish,
+    count: int,
+) -> list[SeatWish] | ToolOutput:
+    """count місць в одному купе -> побажання з точними вагоном і місцем, або пояснення.
+
+    Група не розбивається: якщо всі місця не влазять у кошик або такого купе немає,
+    нічого не бронюється.
+    """
+    room = MAX_CART_TICKETS - len(ctx.cart.seats)
+    if room < count:
+        return ToolOutput(
+            f"Нічого не заброньовано: у кошику місце лише для {room} квитків "
+            f"(максимум {MAX_CART_TICKETS}), а треба {count} разом. Запропонуй оформити "
+            "квитки з кошика або прибрати зайві."
+        )
+    loaded = await _load_carriages(ctx, train_number, start, end, departure_date)
+    if isinstance(loaded, ToolOutput):
+        return loaded
+    race, full = loaded
+    carriages = full.carriage_statistics_list
+    question = _type_question(carriages, wish)
+    if question is not None:
+        return question
+
+    in_cart = _in_cart(ctx, race.train_race_id)
+    seats = pick_compartment(carriages, wish, in_cart, count)
+    if seats is None:
+        best = describe_compartments(carriages, wish, in_cart)
+        return ToolOutput(
+            f"Нічого не заброньовано: немає купе, де вільно {count} місць разом за умовами "
+            f"({wish.describe()}). "
+            + (f"Найбільше вільних місць разом: {best}. " if best else "")
+            + "Запропонуй варіанти (інші умови або місця в сусідніх купе), але НЕ бронюй "
+            "без згоди користувача."
+        )
+    return [
+        replace(wish, carriage_number=seat.carriage.carriage_position_in_squad, place=seat.place)
+        for seat in seats
+    ]
+
+
 class ReserveSeatArgs(GetTrainCarriagesArgs):
     carriage_type: Literal["Купе", "СВ", "Плацкарт"] | None = Field(
         default=None, description="Тип вагона, якщо користувач його назвав"
@@ -504,6 +618,17 @@ class ReserveSeatArgs(GetTrainCarriagesArgs):
         default=None, description="Номер вагона, якщо користувач його назвав"
     )
     place: int | None = Field(default=None, description="Номер місця, якщо користувач його назвав")
+    count: int = Field(
+        default=1,
+        ge=1,
+        le=MAX_CART_TICKETS,
+        description="Скільки місць з цими умовами забронювати («2 нижніх» -> 2)",
+    )
+    same_compartment: bool = Field(
+        default=False,
+        description="True, якщо всі місця мають бути в одному купе (відсіку): «в одному купе», "
+        "«разом», «поруч»",
+    )
 
 
 @tool("reserve_seat", args_schema=ReserveSeatArgs, response_format="content_and_artifact")
@@ -518,8 +643,10 @@ async def reserve_seat(
     berth: str | None = None,
     carriage_number: int | None = None,
     place: int | None = None,
-) -> tuple[str, dict[str, Any] | None]:
-    """Тимчасово бронює ОДНЕ місце в поїзді й кладе квиток у кошик користувача на сайті.
+    count: int = 1,
+    same_compartment: bool = False,
+) -> tuple[str, dict[str, Any] | list[dict[str, Any]] | None]:
+    """Тимчасово бронює місця в поїзді й кладе квитки в кошик користувача на сайті.
 
     Викликай ЛИШЕ коли користувач прямо просить забронювати, зарезервувати або взяти місце.
     На питання про вільні місця чи ціни не викликай. Додаткове підтвердження не потрібне:
@@ -528,15 +655,26 @@ async def reserve_seat(
     Передавай усі умови, які назвав користувач, і лише їх: місце під ці умови підбере
     інструмент (найдешевше). Не вигадуй вагон чи номер місця. Виняток — побажання, для яких
     немає параметра («з кондиціонером», «поруч»): тоді обери вагон і місце зі складу поїзда.
-    Для кількох місць зроби окремий виклик на кожне.
+    Кількість: «2 нижніх у вагоні 5» — ОДИН виклик з count=2, carriage_number=5,
+    berth="нижнє". Бронюй усю названу кількість одразу, не питай про кожне місце окремо.
+    Конкретні номери місць («5 і 7») — окремий виклик на кожне, з place і без count.
+    «В одному купе», «разом», «поруч» — додай same_compartment=True: інструмент знайде
+    купе (відсік), де вільно стільки місць, або нічого не бронюватиме.
 
-    Відповідь — JSON зі status "reserved": вагон, місце, полиця (berth), ціна в гривнях
-    і reserved_until — до котрої години діє бронь. Якщо замість JSON прийшов текст —
-    місце НЕ заброньовано; там пояснення і що робити далі.
+    Відповідь — JSON зі status "reserved" на кожне місце: вагон, місце, полиця (berth),
+    ціна в гривнях і reserved_until — до котрої години діє бронь. Місце без такого JSON
+    НЕ заброньоване; текст пояснює чому і що робити далі (частину могли забронювати).
     """
     wish = SeatWish(carriage_type, carriage_class, berth, carriage_number, place)
     output = await run_reserve_seat(
-        runtime.context, train_number, from_station, to_station, departure_date, wish
+        runtime.context,
+        train_number,
+        from_station,
+        to_station,
+        departure_date,
+        wish,
+        count,
+        same_compartment,
     )
     return output.text, output.ui
 

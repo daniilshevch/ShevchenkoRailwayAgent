@@ -81,7 +81,8 @@ class ToolStep(BaseModel):
     group: str  # глобальна група для інтерфейсу: search / navigation / booking / info
     args: dict
     result_preview: str  # початок того, що інструмент повернув моделі
-    ui: dict | None = None  # дані для UI (artifact), напр. картки поїздів; моделі не надсилались
+    # дані для UI (artifact), напр. картки поїздів; моделі не надсилались
+    ui: dict | list[dict] | None = None
 
 
 class TokenUsage(BaseModel):
@@ -142,13 +143,24 @@ def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
     return messages
 
 
-def _ui_artifact(message: ToolMessage) -> tuple[str, dict] | None:
-    """artifact інструмента у вигляді {"type": ..., ...дані} -> (тип, дані); інакше None."""
+def _ui_events(message: ToolMessage) -> list[tuple[str, dict]]:
+    """artifact інструмента -> події для UI: [(тип, дані)].
+
+    artifact — {"type": ..., ...дані} (одна подія) або список таких (кілька, напр. кілька
+    броней за один виклик). id події — tool_call_id; у списку до нього додається номер,
+    щоб фронтенд міг відрізнити картки.
+    """
     artifact = message.artifact
-    if isinstance(artifact, dict) and isinstance(artifact.get("type"), str):
-        payload = {key: value for key, value in artifact.items() if key != "type"}
-        return artifact["type"], payload
-    return None
+    items = artifact if isinstance(artifact, list) else [artifact]
+    events = []
+    for index, item in enumerate(items):
+        if isinstance(item, dict) and isinstance(item.get("type"), str):
+            event_id = (
+                message.tool_call_id if len(items) == 1 else f"{message.tool_call_id}:{index}"
+            )
+            payload = {key: value for key, value in item.items() if key != "type"}
+            events.append((item["type"], {"id": event_id, **payload}))
+    return events
 
 
 def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
@@ -160,7 +172,8 @@ def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
             for call in message.tool_calls:
                 result = results.get(call["id"])
                 preview = str(result.content)[:PREVIEW_CHARS] if result else ""
-                ui = result.artifact if result and isinstance(result.artifact, dict) else None
+                artifact = result.artifact if result else None
+                ui = artifact if isinstance(artifact, dict | list) else None
                 steps.append(
                     ToolStep(
                         tool=call["name"],
@@ -214,7 +227,8 @@ async def chat_stream(
     - `tool_result` {id, tool, status, preview} — інструмент відпрацював (success / error);
     - `train_cards` {id, trains} — дані для карток поїздів (моделі не надсилаються);
     - `train_schedule`, `train_carriages` — так само дані для картки розкладу і складу;
-    - `ticket_reserved` {id, ticket, ...} — місце заброньовано, квиток треба додати в кошик;
+    - `ticket_reserved` {id, ticket, ...} — місце заброньовано, квиток треба додати в кошик
+      (кілька місць за один виклик — кілька подій з id виду `<tool_call_id>:<номер>`);
     - `text`        {delta} — черговий шматок тексту відповіді;
     - `done`        {usage} — відповідь завершено;
     - `error`       {message} — збій посеред відповіді (HTTP-статус уже 200, тому подією).
@@ -272,12 +286,8 @@ async def chat_stream(
                         )
                         # Дані для UI (artifact інструмента): тип стає назвою події,
                         # напр. {"type": "train_cards", "trains": [...]} -> event: train_cards
-                        ui = _ui_artifact(message)
-                        if ui:
-                            event_type, payload = ui
-                            yield ServerSentEvent(
-                                event=event_type, data={"id": message.tool_call_id, **payload}
-                            )
+                        for event_type, payload in _ui_events(message):
+                            yield ServerSentEvent(event=event_type, data=payload)
     except GraphRecursionError as error:
         logger.warning("Агент перевищив ліміт кроків: %s", error)
         yield ServerSentEvent(event="error", data={"message": RECURSION_ERROR_TEXT})

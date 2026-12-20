@@ -15,7 +15,7 @@ from test_carriages_tool import backend as read_only_backend
 from test_tools import make_ctx, must_not_call
 
 from railway_agent.agent import AgentContext, Cart, CartSeat, SeatWish, run_reserve_seat
-from railway_agent.agent.seats import pick_seat
+from railway_agent.agent.seats import compartment_of, pick_seat
 from railway_agent.backend_client import TrainRaceCarriages
 
 DAY = date(2026, 2, 2)
@@ -70,8 +70,12 @@ def logged_in(backend, *cart: CartSeat) -> AgentContext:
     return AgentContext(ctx.backend, ctx.stations, ctx.token, Cart(list(cart)))
 
 
-async def reserve(ctx: AgentContext, train: str = "8Ш", **wish):
-    return await run_reserve_seat(ctx, train, "Одеса", "Львів", DAY, SeatWish(**wish))
+async def reserve(
+    ctx: AgentContext, train: str = "8Ш", count: int = 1, same_compartment: bool = False, **wish
+):
+    return await run_reserve_seat(
+        ctx, train, "Одеса", "Львів", DAY, SeatWish(**wish), count, same_compartment
+    )
 
 
 async def test_exact_seat_is_reserved_with_user_token() -> None:
@@ -161,6 +165,91 @@ async def test_parallel_reservations_take_different_seats_and_respect_limit() ->
     assert [b["place_in_carriage"] for b in backend.bookings] == [2, 4]
     assert [o.ui is not None for o in outputs] == [True, True, False]
     assert "максимум" in outputs[2].text
+
+
+async def test_count_reserves_several_seats_in_one_call() -> None:
+    backend = FakeBackend()
+    ctx = logged_in(backend)
+    output = await reserve(ctx, count=2, carriage_number=3, berth="нижнє")
+
+    assert [b["place_in_carriage"] for b in backend.bookings] == [5, 7]  # 1 і 3 зайняті
+    assert [seat.place for seat in ctx.cart.seats] == [5, 7]
+    assert [card["ticket"]["place_in_carriage"] for card in output.ui] == [5, 7]
+    assert {card["type"] for card in output.ui} == {"ticket_reserved"}
+    assert output.text.startswith("Заброньовано 2 з 2 місць")
+    places = [json.loads(line)["place"] for line in output.text.splitlines()[1:]]
+    assert places == [5, 7]
+
+
+async def test_count_stops_at_first_failure_and_reports_part() -> None:
+    backend = FakeBackend()
+    cart = [CartSeat("other", 1, place) for place in range(3)]
+    output = await reserve(logged_in(backend, *cart), count=2, carriage_number=3)
+
+    assert len(backend.bookings) == 1 and len(output.ui) == 1
+    assert "Заброньовано 1 з 2" in output.text
+    assert "Решту НЕ заброньовано" in output.text and "максимум" in output.text
+
+
+async def test_count_with_named_place_is_rejected() -> None:
+    output = await reserve(logged_in(must_not_call), count=2, carriage_number=3, place=5)
+    assert output.ui is None and "окремий виклик" in output.text
+
+
+def booked_places(backend: FakeBackend) -> list[int]:
+    return [b["place_in_carriage"] for b in backend.bookings]
+
+
+async def test_same_compartment_keeps_group_together() -> None:
+    # вагон 30: зайняті 3, 5, 27, 28, 32 — у купе 1 і 2 вільно лише по три місця
+    together, apart = FakeBackend(), FakeBackend()
+    await reserve(logged_in(together), count=4, same_compartment=True, carriage_number=30)
+    await reserve(logged_in(apart), count=4, carriage_number=30)
+
+    assert booked_places(together) == [9, 10, 11, 12]  # перше повністю вільне купе
+    assert booked_places(apart) == [1, 2, 4, 6]  # без умови — найменші номери
+
+
+async def test_same_compartment_respects_berth() -> None:
+    backend = FakeBackend()
+    output = await reserve(
+        logged_in(backend), count=2, same_compartment=True, carriage_number=30, berth="нижнє"
+    )
+    assert booked_places(backend) == [9, 11]  # у купе 1 і 2 нижні 3 і 5 зайняті
+    assert output.text.startswith("Заброньовано 2 з 2")
+
+
+async def test_same_compartment_prefers_lower_berths_and_skips_cart() -> None:
+    backend = FakeBackend()
+    in_cart = CartSeat(RACE_IN_SEARCH, 30, 9)
+    await reserve(logged_in(backend, in_cart), count=2, same_compartment=True, carriage_number=30)
+    # купе 1 (1, 2, 4): спершу нижнє 1, далі 2 — місце з кошика (9) не чіпаємо
+    assert booked_places(backend) == [1, 2]
+
+
+async def test_impossible_group_reserves_nothing() -> None:
+    backend = FakeBackend()
+    output = await reserve(
+        logged_in(backend), count=3, same_compartment=True, carriage_number=30, berth="нижнє"
+    )
+    assert backend.bookings == [] and output.ui is None
+    assert "немає купе" in output.text and "вагон 30, купе" in output.text
+
+
+async def test_group_that_does_not_fit_cart_is_not_split() -> None:
+    cart = [CartSeat("other", 1, place) for place in range(3)]
+    output = await reserve(
+        logged_in(must_not_call, *cart), count=2, same_compartment=True, carriage_number=30
+    )
+    assert output.ui is None and "лише для 1" in output.text
+
+
+def test_compartment_numbers() -> None:
+    assert [compartment_of("Coupe", place) for place in (1, 4, 5, 36)] == [1, 1, 2, 9]
+    assert [compartment_of("SV", place) for place in (1, 2, 3, 18)] == [1, 1, 2, 9]
+    assert compartment_of("Platskart", 8) == 2
+    assert compartment_of("Platskart", 40) is None  # бокове
+    assert compartment_of("Unknown", 1) is None
 
 
 @pytest.mark.parametrize(

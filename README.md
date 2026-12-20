@@ -121,7 +121,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `search_trains(from_station, to_station, departure_date)` | пошук | Поїзди між станціями на дату, з місцями і цінами. UI-артефакт: `train_cards`. |
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | пошук | Усі зупинки поїзда. Рейс знаходиться за номером у результатах пошуку. UI-артефакт: `train_schedule`. |
 | `get_train_carriages(train_number, from_station, to_station, departure_date)` | пошук | Вагони поїзда з цінами, зручностями й вільними місцями на відрізку поїздки. Відповідь бекенду (~45 КБ) стискається приблизно до 1 КБ: вільні місця — діапазонами («1-12, 15»), плюс кількість вільних нижніх. UI-артефакт: `train_carriages`. |
-| `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?)` | бронювання | Тимчасова бронь одного місця (потрібен вхід). Модель передає лише побажання, а найдешевше місце, що відповідає всім умовам, обирає код; бронює .NET. Якщо такого місця немає, іншим не підміняє. UI-артефакт: `ticket_reserved`. |
+| `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?, count?, same_compartment?)` | бронювання | Тимчасова бронь місць (потрібен вхід). Модель передає лише побажання й кількість (`count`, «2 нижніх» → 2), а найдешевші місця, що відповідають усім умовам, обирає код у циклі; з `same_compartment` — лише в одному купе (відсіку), а якщо такого немає, нічого не бронює; бронює .NET. Якщо такого місця немає, іншим не підміняє. UI-артефакт: `ticket_reserved`. |
 
 Назви станцій розпізнаються українською й англійською, зокрема скорочені («Одеса» → «Odesa-Holovna»). На одруки агент пропонує схожі назви, на неоднозначні — перепитує.
 
@@ -146,7 +146,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `tool_call` | `{id, tool, group, args}` | Модель вирішила викликати інструмент. |
 | `tool_result` | `{id, tool, status, preview}` | Інструмент завершився (`success` / `error`). |
 | `train_cards`, `train_schedule`, `train_carriages` | `{id, …}` | Дані для UI з артефакту інструмента. |
-| `ticket_reserved` | `{id, ticket, …}` | Місце заброньовано; `ticket` — у форматі кошика сайту. |
+| `ticket_reserved` | `{id, ticket, …}` | Місце заброньовано; `ticket` — у форматі кошика сайту. Кілька місць за один виклик — кілька подій з `id` виду `<tool_call_id>:<номер>`. |
 | `text` | `{delta}` | Наступний шматок тексту відповіді. |
 | `done` | `{usage}` | Кінець: токени (вхідні, кешовані, вихідні) і кількість викликів моделі. |
 | `error` | `{message}` | Збій посеред потоку. |
@@ -248,6 +248,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 - Пам'ять у процесі (`InMemorySaver`): розмови зникають після перезапуску, розмову захищає лише UUID (не прив'язаний до користувача), старі розмови не видаляються.
 - `station_names.json` — ручна копія словника з бекенду.
 - Агент лише тимчасово бронює місце; скасування броні, купівля й повернення квитків — на сайті.
+- Кілька місць бронюються окремими запитами до бекенду, а не однією транзакцією: якщо місце займуть між запитами, буде заброньовано частину, і агент так і скаже.
 - Коли провайдер обмежує запити (429), користувач бачить загальне повідомлення про помилку.
 
 **Плани:**
@@ -331,7 +332,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 | `search_trains(from_station, to_station, departure_date)` | search | Trains between stations on a date, with seats and prices. UI artifact: `train_cards`. |
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | search | Full stop list of a train, found by train number in the search results. UI artifact: `train_schedule`. |
 | `get_train_carriages(train_number, from_station, to_station, departure_date)` | search | Carriages with prices, amenities and free places for the passenger's trip. The ~45 KB backend response is compacted to about 1 KB (free places as ranges). UI artifact: `train_carriages`. |
-| `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?)` | booking | Temporary reservation of one seat (login required). The model passes only the wishes; code picks the cheapest seat that meets all of them, and .NET reserves it. A missing seat is never replaced with another. UI artifact: `ticket_reserved`. |
+| `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?, count?, same_compartment?)` | booking | Temporary reservation of seats (login required). The model passes only the wishes and the number (`count`, "2 lower berths" → 2); code picks the cheapest seats that meet all of them in a loop; with `same_compartment` only within one compartment, otherwise nothing is reserved. .NET reserves them. A missing seat is never replaced with another. UI artifact: `ticket_reserved`. |
 
 The group (search / navigation / booking / info) colors the UI chip; the tool itself is the subgroup. Station names are resolved from Ukrainian or English, including short forms, with suggestions for typos.
 
@@ -368,6 +369,7 @@ uv run pytest && uv run ruff check .                        # no network needed
 - Memory is in process: conversations are lost on restart and are not bound to users.
 - The station dictionary is a manual copy of the backend one.
 - The agent only reserves a seat temporarily; cancelling a reservation, buying and returning tickets happen on the site.
+- Several seats are reserved with separate backend requests, not one transaction: if a seat is taken in between, only part is reserved, and the agent says so.
 - When the LLM provider rate-limits, the user sees a generic error message.
 
 **Next steps:** a clear rate-limit message, evals, navigation tools, persistent memory, Langfuse tracing, ticket purchase with human confirmation, and RAG over the rules and FAQ.
