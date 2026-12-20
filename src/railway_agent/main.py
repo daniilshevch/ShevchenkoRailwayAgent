@@ -13,6 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from railway_agent.api.chat import router as chat_router
 from railway_agent.api.debug import router as debug_router
 from railway_agent.api.health import router as health_router
+from railway_agent.api.trains import router as trains_router
 from railway_agent.backend_client import BackendClient
 from railway_agent.config import Settings, get_settings
 from railway_agent.stations import StationResolver
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.checkpointer = InMemorySaver()
     app.include_router(health_router)
     app.include_router(chat_router)
+    app.include_router(trains_router)
     if settings.debug_endpoints:
         app.include_router(debug_router)
     return app

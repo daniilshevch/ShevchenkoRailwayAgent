@@ -133,6 +133,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 |---|---|---|
 | `POST` | `/chat` | Надіслати повідомлення й отримати повну відповідь: `{thread_id, answer, steps, usage}`. |
 | `POST` | `/chat/stream` | Те саме потоком Server-Sent Events (використовує веб-чат). |
+| `GET` | `/trains/{train_race_id}/carriages?from=&to=` | Свіжий склад поїзда в тому ж форматі, що й подія `train_carriages`, без LLM. Кнопка «Оновити» на картці складу і автооновлення після броні. |
 | `GET` | `/health` | Перевірка, що сервіс живий (Docker healthcheck). |
 | `GET` | `/debug/search-trains`, `/debug/search-trains/compact` | Сира і стиснута відповідь бекенду. Лише з `AGENT_DEBUG_ENDPOINTS=true`. |
 
@@ -235,7 +236,7 @@ src/railway_agent/
 │   └── reservation.py
 ├── backend_client/      # async httpx-клієнт .NET API, моделі, помилки
 ├── stations/            # резолвер назв станцій (+ station_names.json)
-└── api/                 # /chat, /chat/stream, /health, /debug
+└── api/                 # /chat, /chat/stream, /trains, /health, /debug
 tests/                   # pytest; бекенд через httpx.MockTransport, LLM — фейк зі сценарієм
 ```
 
@@ -340,6 +341,7 @@ The group (search / navigation / booking / info) colors the UI chip; the tool it
 
 - `POST /chat` returns the full answer.
 - `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `text`, `done`, `error`.
+- `GET /trains/{train_race_id}/carriages?from=&to=` returns a fresh train composition in the `train_carriages` format, without the LLM: the refresh button on the chat card and the auto-refresh after a reservation use it.
 - `GET /health` is the liveness check.
 
 Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}]}`; `cart` is optional and lists the seats in the site's cart. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
