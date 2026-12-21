@@ -41,6 +41,7 @@ AI-помічник для системи продажу залізничних 
 - **Розклад поїзда**: усі зупинки з прибуттям, відправленням, стоянкою і кілометражем; ділянка пасажира виділена.
 - **Склад поїзда**: вагони з типом, класом, ціною, зручностями й вільними місцями (зокрема нижніми); у картці — мініатюрна схема місць і перехід на сторінку вагонів сайту.
 - **Тимчасова бронь місця** на прохання користувача: за типом, класом, полицею або конкретним місцем. Квиток одразу з'являється в кошику сайту з таймером.
+- **Навігація по сайту**: «відкрий вагони 21Ш», «перейди в кошик» — сайт сам переходить на сторінку. Агент знає, яку сторінку зараз бачить користувач, тож розуміє «цей поїзд».
 - **Пам'ять розмови**: на уточнення («а який найдешевший у купе?») агент відповідає з попередніх результатів, без повторного пошуку.
 - **Пояснює, а не переписує**: дані показують UI-картки, модель додає короткий коментар і відповідає на конкретні питання.
 
@@ -122,6 +123,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | пошук | Усі зупинки поїзда. Рейс знаходиться за номером у результатах пошуку. UI-артефакт: `train_schedule`. |
 | `get_train_carriages(train_number, from_station, to_station, departure_date)` | пошук | Вагони поїзда з цінами, зручностями й вільними місцями на відрізку поїздки. Відповідь бекенду (~45 КБ) стискається приблизно до 1 КБ: вільні місця — діапазонами («1-12, 15»), плюс кількість вільних нижніх. UI-артефакт: `train_carriages`. |
 | `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?, count?, same_compartment?)` | бронювання | Тимчасова бронь місць (потрібен вхід). Модель передає лише побажання й кількість (`count`, «2 нижніх» → 2), а найдешевші місця, що відповідають усім умовам, обирає код у циклі; з `same_compartment` — лише в одному купе (відсіку), а якщо такого немає, нічого не бронює; бронює .NET. Якщо такого місця немає, іншим не підміняє. UI-артефакт: `ticket_reserved`. |
+| `navigate_to(page, section?, train_number?, from_station?, to_station?, departure_date?, carriage_type?, tickets?)` | навігація | Відкриває сторінку сайту: головну (з розділом), результати пошуку, вагони поїзда (з фільтром типу), кошик, мої квитки, профіль. Модель обирає сторінку зі списку, адресу будує код (рейс — тим самим `_find_race`); адмінку чи довільний URL відкрити неможливо. Приватні сторінки для анонімного користувача ведуть на вхід. Даних у чат не показує: «покажи» — картка в чаті, «відкрий / перейди» — сторінка. UI-артефакт: `navigate`. |
 
 Назви станцій розпізнаються українською й англійською, зокрема скорочені («Одеса» → «Odesa-Holovna»). На одруки агент пропонує схожі назви, на неоднозначні — перепитує.
 
@@ -137,7 +139,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `GET` | `/health` | Перевірка, що сервіс живий (Docker healthcheck). |
 | `GET` | `/debug/search-trains`, `/debug/search-trains/compact` | Сира і стиснута відповідь бекенду. Лише з `AGENT_DEBUG_ENDPOINTS=true`. |
 
-Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}]}`. `cart` необов'язковий: це місця з кошика сайту для перевірки ліміту й дублікатів. Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API.
+Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`. `cart` необов'язковий: це місця з кошика сайту для перевірки ліміту й дублікатів. `page` — шлях сторінки, яку бачить користувач; моделі йде не він, а опис відомої сторінки (довільний текст з адреси в промпт не потрапляє). Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API.
 
 **SSE-події `/chat/stream`:**
 
@@ -148,6 +150,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `tool_result` | `{id, tool, status, preview}` | Інструмент завершився (`success` / `error`). |
 | `train_cards`, `train_schedule`, `train_carriages` | `{id, …}` | Дані для UI з артефакту інструмента. |
 | `ticket_reserved` | `{id, ticket, …}` | Місце заброньовано; `ticket` — у форматі кошика сайту. Кілька місць за один виклик — кілька подій з `id` виду `<tool_call_id>:<номер>`. |
+| `navigate` | `{id, url, label, requires_login}` | Відкрити сторінку сайту; адресу будує код. |
 | `text` | `{delta}` | Наступний шматок тексту відповіді. |
 | `done` | `{usage}` | Кінець: токени (вхідні, кешовані, вихідні) і кількість викликів моделі. |
 | `error` | `{message}` | Збій посеред потоку. |
@@ -227,6 +230,7 @@ src/railway_agent/
 │   ├── graph.py         # граф LangGraph, вікно історії, логування токенів
 │   ├── tools.py         # інструменти: функції run_* + обгортки @tool, групи
 │   ├── prompts.py       # системний промпт (з сьогоднішньою датою)
+│   ├── pages.py         # сторінки сайту: адреси для навігації й опис поточної сторінки
 │   ├── seats.py         # підбір місця за побажаннями
 │   └── context.py       # AgentContext: залежності запиту, кошик
 ├── adapters/            # відповідь бекенду → компактний JSON для LLM + UI-картки
@@ -256,7 +260,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 
 - [ ] Зрозуміле повідомлення про ліміт запитів LLM.
 - [ ] Evals: автоматичний набір сценаріїв діалогу на справжній моделі (порівняння моделей і змін промпту).
-- [ ] Інструменти навігації (сторінка поїзда, схема вагона).
+- [x] Інструменти навігації (пошук, вагони поїзда, кошик, мої квитки, профіль) і поточна сторінка в контексті агента.
 - [ ] Постійна пам'ять (Postgres checkpointer), прив'язка розмов до користувачів, очищення.
 - [ ] Спостережуваність (трейси в Langfuse).
 - [x] Тимчасова резервація місця з чату: квиток потрапляє в кошик сайту.
@@ -291,6 +295,7 @@ Built with **FastAPI + LangGraph + LangChain** as a separate service next to the
 - **Show a train's schedule**: all stops with arrival, departure, stop duration and distance; the passenger's part of the route is highlighted.
 - **Show a train's carriages**: type, class, price, amenities and free places (including lower berths), with a mini seat map and a link to the site's carriage page.
 - **Reserve a seat temporarily** on request: by type, class, berth or exact place. The ticket appears in the site's cart with a timer.
+- **Navigate the site**: "open the carriages of 21Ш", "go to the cart": the site opens the page itself. The agent knows which page the user is on, so it understands "this train".
 - **Remember the conversation**: follow-up questions ("which one is cheapest in a coupe?") are answered from earlier results without searching again.
 - **Explain, not re-list**: the data is shown by the UI as cards; the model adds a short comment and answers specific questions.
 
@@ -334,17 +339,18 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | search | Full stop list of a train, found by train number in the search results. UI artifact: `train_schedule`. |
 | `get_train_carriages(train_number, from_station, to_station, departure_date)` | search | Carriages with prices, amenities and free places for the passenger's trip. The ~45 KB backend response is compacted to about 1 KB (free places as ranges). UI artifact: `train_carriages`. |
 | `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?, count?, same_compartment?)` | booking | Temporary reservation of seats (login required). The model passes only the wishes and the number (`count`, "2 lower berths" → 2); code picks the cheapest seats that meet all of them in a loop; with `same_compartment` only within one compartment, otherwise nothing is reserved. .NET reserves them. A missing seat is never replaced with another. UI artifact: `ticket_reserved`. |
+| `navigate_to(page, section?, train_number?, from_station?, to_station?, departure_date?, carriage_type?, tickets?)` | navigation | Opens a site page: home (with a section), search results, a train's carriages (with a type filter), the cart, my tickets, profile. The model picks a page from a fixed list and code builds the URL (the race through the same `_find_race`), so it cannot open the admin panel or an arbitrary URL. Private pages send an anonymous user to the login page. It shows no data in the chat: "show" means a chat card, "open / go to" means the page. UI artifact: `navigate`. |
 
 The group (search / navigation / booking / info) colors the UI chip; the tool itself is the subgroup. Station names are resolved from Ukrainian or English, including short forms, with suggestions for typos.
 
 ## API
 
 - `POST /chat` returns the full answer.
-- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `text`, `done`, `error`.
+- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `navigate`, `text`, `done`, `error`.
 - `GET /trains/{train_race_id}/carriages?from=&to=` returns a fresh train composition in the `train_carriages` format, without the LLM: the refresh button on the chat card and the auto-refresh after a reservation use it.
 - `GET /health` is the liveness check.
 
-Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}]}`; `cart` is optional and lists the seats in the site's cart. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
+Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`; `cart` is optional and lists the seats in the site's cart; `page` is the path the user is on, and the model gets only a description of a known page. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
 
 ## Configuration
 
@@ -374,7 +380,7 @@ uv run pytest && uv run ruff check .                        # no network needed
 - Several seats are reserved with separate backend requests, not one transaction: if a seat is taken in between, only part is reserved, and the agent says so.
 - When the LLM provider rate-limits, the user sees a generic error message.
 
-**Next steps:** a clear rate-limit message, evals, navigation tools, persistent memory, Langfuse tracing, ticket purchase with human confirmation, and RAG over the rules and FAQ.
+**Next steps:** a clear rate-limit message, evals, persistent memory, Langfuse tracing, ticket purchase with human confirmation, and RAG over the rules and FAQ.
 
 ## Author
 

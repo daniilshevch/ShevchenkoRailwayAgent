@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from railway_agent.agent import RECURSION_LIMIT, AgentContext, Cart, CartSeat, tool_group
 from railway_agent.agent.graph import AGENT_NODE
+from railway_agent.agent.pages import describe_page
 from railway_agent.api.dependencies import (
     get_agent_graph,
     get_backend_client,
@@ -70,6 +71,9 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     # Кошик живе в браузері, тому його стан надсилає фронтенд. Моделі він не показується
     cart: list[CartSeatIn] = Field(default=[], max_length=20)
+    # Шлях сторінки, яку зараз бачить користувач («/21SH_2026_12_12/Odesa-Holovna/Lviv/carriages»).
+    # Моделі йде не він, а опис з describe_page: лише відомі сторінки, без довільного тексту
+    page: str | None = Field(default=None, max_length=300)
 
     model_config = {
         "json_schema_extra": {"examples": [{"message": "Поїзди Львів - Одеса 2 лютого 2026?"}]}
@@ -130,7 +134,8 @@ def _prepare(
     thread_id = request.thread_id or uuid4()
     graph_input = {"messages": [HumanMessage(request.message)]}
     cart = Cart([CartSeat(seat.train_race_id, seat.carriage, seat.place) for seat in request.cart])
-    context = AgentContext(backend=backend, stations=stations, token=token, cart=cart)
+    page = describe_page(request.page, stations)
+    context = AgentContext(backend=backend, stations=stations, token=token, cart=cart, page=page)
     config = {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": str(thread_id)}}
     return thread_id, graph_input, context, config
 
@@ -229,6 +234,7 @@ async def chat_stream(
     - `train_schedule`, `train_carriages` — так само дані для картки розкладу і складу;
     - `ticket_reserved` {id, ticket, ...} — місце заброньовано, квиток треба додати в кошик
       (кілька місць за один виклик — кілька подій з id виду `<tool_call_id>:<номер>`);
+    - `navigate`    {id, url, label, requires_login} — відкрити сторінку сайту (адресу будує код);
     - `text`        {delta} — черговий шматок тексту відповіді;
     - `done`        {usage} — відповідь завершено;
     - `error`       {message} — збій посеред відповіді (HTTP-статус уже 200, тому подією).

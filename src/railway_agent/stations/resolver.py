@@ -64,6 +64,10 @@ class StationResolver:
         """Українська назва для назви з API; якщо її немає у словнику — повертає як є."""
         return self._ukrainian_by_english.get(english_title, english_title)
 
+    def known_ukrainian(self, english_title: str) -> str | None:
+        """Українська назва, лише якщо така англійська назва є в довіднику; інакше None."""
+        return self._ukrainian_by_english.get(english_title)
+
     @classmethod
     def from_package_data(cls) -> "StationResolver":
         """Завантажує словник, що лежить поруч із цим модулем."""

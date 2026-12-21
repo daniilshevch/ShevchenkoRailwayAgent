@@ -36,6 +36,14 @@ from railway_agent.adapters import (
 )
 from railway_agent.adapters.search import ukrainian_train_number
 from railway_agent.agent.context import AgentContext, CartSeat
+from railway_agent.agent.pages import (
+    CART_URL,
+    PROFILE_URL,
+    carriages_url,
+    home_url,
+    search_url,
+    tickets_url,
+)
 from railway_agent.agent.seats import (
     SeatWish,
     describe_alternatives,
@@ -150,6 +158,8 @@ async def search_trains(
     здогадок про точну назву: «Одеса» достатньо, інструмент сам знайде «Одеса-Головна»,
     а при одруку чи кількох варіантах поверне підказку.
     Відносні дати («завтра», «у п'ятницю») переведи в YYYY-MM-DD сам.
+    Показує дані карткою в ЧАТІ й сторінку сайту не відкриває. Якщо користувач просить
+    відкрити сторінку чи перейти на неї («відкрий», «перейди», «на сайті») — navigate_to.
 
     Відповідь — JSON:
     - from / to / date — станції та дата запиту;
@@ -283,6 +293,8 @@ async def get_train_schedule(
     прибуття на певну станцію. Станції й дату бери з розмови (зазвичай — з попереднього
     пошуку). Інструмент сам знайде поїзд за номером; якщо такого немає — поверне текст
     зі списком наявних номерів.
+    Показує дані карткою в ЧАТІ й сторінку сайту не відкриває. Якщо користувач просить
+    відкрити сторінку чи перейти на неї («відкрий», «перейди», «на сайті») — navigate_to.
 
     Відповідь — JSON:
     - train_number, route — номер поїзда і його повний маршрут;
@@ -369,6 +381,8 @@ async def get_train_carriages(
     зручності (кондиціонер, душ, Wi-Fi) або хоче обрати місце. Станції й дату бери
     з розмови (зазвичай — з попереднього пошуку). Інструмент сам знайде поїзд за номером;
     якщо такого немає — поверне текст зі списком наявних номерів.
+    Показує дані карткою в ЧАТІ й сторінку сайту не відкриває. Якщо користувач просить
+    відкрити сторінку чи перейти на неї («відкрий», «перейди», «на сайті») — navigate_to.
 
     Відповідь — JSON:
     - train_number, trip_from / trip_to, departure / arrival (час київський);
@@ -679,7 +693,149 @@ async def reserve_seat(
     return output.text, output.ui
 
 
-TOOLS = [search_trains, get_train_schedule, get_train_carriages, reserve_seat]
+# Сторінки, на які можна перейти; адресу кожної будує код (agent/pages.py)
+NavigationPage = Literal["home", "search_results", "carriages", "cart", "my_tickets", "profile"]
+_PAGES_NEED_LOGIN = {"my_tickets", "profile"}
+
+
+async def run_navigate_to(
+    ctx: AgentContext,
+    page: str,
+    *,
+    section: str | None = None,
+    train_number: str | None = None,
+    from_station: str | None = None,
+    to_station: str | None = None,
+    departure_date: date | None = None,
+    carriage_type: str | None = None,
+    tickets: str | None = None,
+) -> ToolOutput:
+    """Сторінка сайту -> адреса для фронтенду (подія navigate) + коротке підтвердження моделі.
+
+    Модель обирає сторінку з фіксованого списку, а адресу складає код: рейс для сторінки
+    вагонів знаходить той самий _find_race, станції — довідник.
+    """
+    if page == "home":
+        url, label = home_url(section), "Головна" + (f" · {section}" if section else "")
+    elif page == "cart":
+        url, label = CART_URL, "Кошик"
+    elif page == "my_tickets":
+        url, label = tickets_url(tickets), "Мої квитки" + (" · архів" if tickets == "архів" else "")
+    elif page == "profile":
+        url, label = PROFILE_URL, "Профіль"
+    elif page in ("search_results", "carriages"):
+        wanted = [("станції відправлення", from_station), ("станції прибуття", to_station),
+                  ("дати", departure_date)]  # fmt: skip
+        if page == "carriages":
+            wanted.insert(0, ("номера поїзда", train_number))
+        missing = [name for name, value in wanted if not value]
+        if missing:
+            return ToolOutput(
+                f"Сторінку не відкрито: бракує {', '.join(missing)}. Візьми їх з розмови, "
+                "а якщо там їх немає — запитай користувача."
+            )
+        trip = _resolve_trip(ctx, from_station, to_station)
+        if isinstance(trip, ToolOutput):
+            return trip
+        start, end = trip
+        if page == "search_results":
+            url = search_url(start.english, end.english, departure_date)
+            label = f"Пошук {start.ukrainian} → {end.ukrainian}"
+        else:
+            try:
+                race = await _find_race(ctx, train_number, start, end, departure_date)
+            except BackendError as error:
+                return ToolOutput(_backend_error_text(error, "сторінку вагонів"))
+            if isinstance(race, ToolOutput):
+                return race
+            url = carriages_url(race.train_race_id, start.english, end.english, carriage_type)
+            number = ukrainian_train_number(race.train_route_id)
+            label = f"Вагони {number}" + (f" · {carriage_type}" if carriage_type else "")
+    else:
+        return ToolOutput(f"Сторінки «{page}» немає. Відкрити можна лише сторінки зі списку.")
+
+    needs_login = page in _PAGES_NEED_LOGIN
+    ui = {"type": "navigate", "url": url, "label": label, "requires_login": needs_login}
+    if needs_login and ctx.token is None:
+        text = (
+            f"Користувач не увійшов, тому відкрито сторінку входу; після входу він потрапить "
+            f"на «{label}». Коротко скажи про це."
+        )
+    else:
+        text = (
+            f"Відкрито сторінку «{label}». Її вмісту ти не бачиш: не описуй його, "
+            "лише коротко підтверди перехід."
+        )
+    return ToolOutput(text, ui)
+
+
+class NavigateArgs(BaseModel):
+    page: NavigationPage = Field(
+        description="Сторінка: home — головна; search_results — результати пошуку поїздів; "
+        "carriages — схема вагонів поїзда з вибором місць; cart — кошик; "
+        "my_tickets — куплені квитки; profile — профіль"
+    )
+    section: Literal["пошук", "розклад", "сервіси"] | None = Field(
+        default=None, description="Розділ головної сторінки, якщо його названо"
+    )
+    train_number: str | None = Field(
+        default=None, description="Для carriages: номер поїзда так, як його назвав користувач"
+    )
+    from_station: str | None = Field(
+        default=None, description="Для search_results і carriages: станція відправлення"
+    )
+    to_station: str | None = Field(
+        default=None, description="Для search_results і carriages: станція прибуття"
+    )
+    departure_date: date | None = Field(
+        default=None, description="Для search_results і carriages: дата відправлення"
+    )
+    carriage_type: Literal["Купе", "СВ", "Плацкарт"] | None = Field(
+        default=None, description="Для carriages: показати лише вагони цього типу"
+    )
+    tickets: Literal["активні", "архів"] | None = Field(
+        default=None, description="Для my_tickets: активні (за замовчуванням) чи архів поїздок"
+    )
+
+
+@tool("navigate_to", args_schema=NavigateArgs, response_format="content_and_artifact")
+async def navigate_to(
+    page: str,
+    runtime: ToolRuntime[AgentContext],
+    section: str | None = None,
+    train_number: str | None = None,
+    from_station: str | None = None,
+    to_station: str | None = None,
+    departure_date: date | None = None,
+    carriage_type: str | None = None,
+    tickets: str | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Відкриває сторінку САЙТУ: браузер користувача одразу переходить на неї.
+
+    Викликай ЛИШЕ коли користувач просить відкрити сторінку чи перейти на неї: «відкрий»,
+    «перейди», «покажи на сайті», «на сторінку», «відкрий кошик / мої квитки».
+    Даних у чат цей інструмент не показує. Якщо користувач просто питає («які поїзди?»,
+    «покажи розклад», «які є вагони?», «де нижні місця?») — це search_trains,
+    get_train_schedule чи get_train_carriages: вони показують картку в чаті.
+
+    Станції, дату й номер поїзда бери з розмови або з поточної сторінки. Сторінку
+    оформлення купівлі не відкривай: на неї веде кнопка «Оформити».
+    """
+    output = await run_navigate_to(
+        runtime.context,
+        page,
+        section=section,
+        train_number=train_number,
+        from_station=from_station,
+        to_station=to_station,
+        departure_date=departure_date,
+        carriage_type=carriage_type,
+        tickets=tickets,
+    )
+    return output.text, output.ui
+
+
+TOOLS = [search_trains, get_train_schedule, get_train_carriages, reserve_seat, navigate_to]
 
 
 class ToolGroup(StrEnum):
@@ -691,7 +847,7 @@ class ToolGroup(StrEnum):
     """
 
     SEARCH = "search"  # пошук даних: поїзди, розклад, склад поїзда (вагони й місця)
-    NAVIGATION = "navigation"  # перехід на сторінки сайту: рейс, схема вагонів
+    NAVIGATION = "navigation"  # перехід на сторінки сайту: пошук, вагони, кошик, квитки
     BOOKING = "booking"  # тимчасова бронь; далі — мої квитки, повернення
     INFO = "info"  # довідка: правила, пільги, багаж (далі — RAG)
 
@@ -702,6 +858,7 @@ TOOL_GROUPS: dict[str, ToolGroup] = {
     get_train_schedule.name: ToolGroup.SEARCH,
     get_train_carriages.name: ToolGroup.SEARCH,
     reserve_seat.name: ToolGroup.BOOKING,
+    navigate_to.name: ToolGroup.NAVIGATION,
 }
 
 

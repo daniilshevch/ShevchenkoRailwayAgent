@@ -24,6 +24,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
+from langgraph.runtime import Runtime
 
 from railway_agent.agent.context import AgentContext
 from railway_agent.agent.prompts import build_system_prompt
@@ -121,9 +122,11 @@ def build_agent_graph(
     # Схеми інструментів (описи + аргументи) йдуть у КОЖЕН запит — рахуємо їх розмір один раз
     tools_chars = sum(len(json.dumps(convert_to_openai_tool(t), ensure_ascii=False)) for t in TOOLS)
 
-    async def call_model(state: MessagesState) -> dict:
+    async def call_model(state: MessagesState, runtime: Runtime[AgentContext]) -> dict:
         # Системний промпт не зберігаємо в стані, а додаємо щоразу: у ньому сьогоднішня дата
-        system = build_system_prompt()
+        # і сторінка, на якій зараз користувач
+        page = runtime.context.page if runtime.context else None
+        system = build_system_prompt(page=page)
         history = history_for_model(state["messages"])
         response = await model_with_tools.ainvoke([SystemMessage(system), *history])
         if isinstance(response, AIMessage):

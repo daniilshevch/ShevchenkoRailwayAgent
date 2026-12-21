@@ -41,3 +41,5 @@ class AgentContext:
     # JWT поточного користувача (None — анонімний). Пересилається в .NET API як є.
     token: str | None = None
     cart: Cart = field(default_factory=Cart)
+    # Що користувач бачить зараз — опис з agent/pages.describe_page (не сирий шлях з браузера)
+    page: str | None = None
