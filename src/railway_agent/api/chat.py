@@ -4,6 +4,10 @@
 лише нове повідомлення і thread_id; для першого повідомлення thread_id не потрібен —
 сервер створить нову розмову й поверне її id (у відповіді /chat або першою подією стріму).
 
+Хто увійшов — розмова зберігається в Postgres і з'являється в його списку чатів (/chats);
+продовжити її може лише власник (чужий thread_id — 404). Анонімна розмова живе лише
+в пам'яті процесу і в базу не потрапляє.
+
 /chat зручний для Swagger і тестів: відповідь, кроки агента (інструменти) і токени.
 /chat/stream — для фронтенду: текст з'являється по мірі генерації, а виклики
 інструментів видно одразу ("шукаю поїзди..."), ще до відповіді моделі.
@@ -34,9 +38,12 @@ from railway_agent.api.dependencies import (
     get_agent_graph,
     get_backend_client,
     get_bearer_token,
+    get_chat_repository,
+    get_current_user_id,
     get_station_resolver,
 )
 from railway_agent.backend_client import BackendClient
+from railway_agent.db import ChatRepository, make_title
 from railway_agent.stations import StationResolver
 
 logger = logging.getLogger(__name__)
@@ -53,6 +60,8 @@ Graph = Annotated[CompiledStateGraph, Depends(get_agent_graph)]
 Backend = Annotated[BackendClient, Depends(get_backend_client)]
 Stations = Annotated[StationResolver, Depends(get_station_resolver)]
 Token = Annotated[str | None, Depends(get_bearer_token)]
+UserId = Annotated[int | None, Depends(get_current_user_id)]
+Chats = Annotated[ChatRepository | None, Depends(get_chat_repository)]
 
 
 class CartSeatIn(BaseModel):
@@ -123,21 +132,45 @@ class ChatResponse(BaseModel):
     usage: TokenUsage
 
 
+async def resolve_thread(request: ChatRequest, user_id: UserId, chats: Chats) -> UUID:
+    """thread_id для цієї відповіді: існуючий чат власника або новий.
+
+    Залежність, а не код усередині ендпоінта: так 404 повертається ще ДО початку
+    SSE-потоку (після першої події HTTP-статус уже не змінити).
+    """
+    if user_id is None or chats is None:  # анонім або історію не налаштовано
+        return request.thread_id or uuid4()
+    if request.thread_id is None:
+        thread_id = uuid4()
+        await chats.create(thread_id, user_id, make_title(request.message))
+        return thread_id
+    if await chats.get_owned(request.thread_id, user_id) is None:
+        raise HTTPException(404, "Чат не знайдено")
+    await chats.touch(request.thread_id)
+    return request.thread_id
+
+
+ThreadId = Annotated[UUID, Depends(resolve_thread)]
+
+
 def _prepare(
-    request: ChatRequest, backend: BackendClient, stations: StationResolver, token: str | None
-) -> tuple[UUID, dict, AgentContext, dict]:
-    """thread_id, вхід графа, контекст запиту і конфіг запуску — спільне для обох ендпоінтів.
+    thread_id: UUID,
+    request: ChatRequest,
+    backend: BackendClient,
+    stations: StationResolver,
+    token: str | None,
+) -> tuple[dict, AgentContext, dict]:
+    """Вхід графа, контекст запиту і конфіг запуску — спільне для обох ендпоінтів.
 
     Вхід — лише нове повідомлення: checkpointer сам підставить попередній стан розмови.
     JWT іде в context (на один запит), а не в стан: у збереженій історії токенів немає.
     """
-    thread_id = request.thread_id or uuid4()
     graph_input = {"messages": [HumanMessage(request.message)]}
     cart = Cart([CartSeat(seat.train_race_id, seat.carriage, seat.place) for seat in request.cart])
     page = describe_page(request.page, stations)
     context = AgentContext(backend=backend, stations=stations, token=token, cart=cart, page=page)
     config = {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": str(thread_id)}}
-    return thread_id, graph_input, context, config
+    return graph_input, context, config
 
 
 def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
@@ -193,10 +226,15 @@ def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
 
 @router.post("/chat")
 async def chat(
-    request: ChatRequest, graph: Graph, backend: Backend, stations: Stations, token: Token
+    request: ChatRequest,
+    thread_id: ThreadId,
+    graph: Graph,
+    backend: Backend,
+    stations: Stations,
+    token: Token,
 ) -> ChatResponse:
     """Надіслати агенту повідомлення й отримати його відповідь цілком."""
-    thread_id, graph_input, context, config = _prepare(request, backend, stations, token)
+    graph_input, context, config = _prepare(thread_id, request, backend, stations, token)
     try:
         result = await graph.ainvoke(graph_input, context=context, config=config)
     except GraphRecursionError as error:
@@ -223,7 +261,12 @@ async def chat(
 
 @router.post("/chat/stream", response_class=EventSourceResponse)
 async def chat_stream(
-    request: ChatRequest, graph: Graph, backend: Backend, stations: Stations, token: Token
+    request: ChatRequest,
+    thread_id: ThreadId,
+    graph: Graph,
+    backend: Backend,
+    stations: Stations,
+    token: Token,
 ) -> AsyncIterator[ServerSentEvent]:
     """Те саме, що /chat, але відповідь — потік SSE-подій:
 
@@ -239,10 +282,10 @@ async def chat_stream(
     - `done`        {usage} — відповідь завершено;
     - `error`       {message} — збій посеред відповіді (HTTP-статус уже 200, тому подією).
 
-    Помилки валідації та відсутність LLM повертаються звичайними 422 / 503,
-    бо перевіряються ДО початку потоку.
+    Помилки валідації, недійсний токен, чужий чат і відсутність LLM повертаються звичайними
+    422 / 401 / 404 / 503, бо перевіряються ДО початку потоку.
     """
-    thread_id, graph_input, context, config = _prepare(request, backend, stations, token)
+    graph_input, context, config = _prepare(thread_id, request, backend, stations, token)
     # Першою подією, ще до моделі: навіть якщо далі буде збій, клієнт знає id розмови
     yield ServerSentEvent(event="thread", data={"thread_id": str(thread_id)})
     usage = TokenUsage()
