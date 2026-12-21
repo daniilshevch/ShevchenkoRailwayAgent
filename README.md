@@ -43,6 +43,7 @@ AI-помічник для системи продажу залізничних 
 - **Тимчасова бронь місця** на прохання користувача: за типом, класом, полицею або конкретним місцем. Квиток одразу з'являється в кошику сайту з таймером.
 - **Навігація по сайту**: «відкрий вагони 21Ш», «перейди в кошик» — сайт сам переходить на сторінку. Агент знає, яку сторінку зараз бачить користувач, тож розуміє «цей поїзд».
 - **Пам'ять розмови**: на уточнення («а який найдешевший у купе?») агент відповідає з попередніх результатів, без повторного пошуку.
+- **Історія чатів**: у кого є акаунт, розмови зберігаються в Postgres. Їх можна відкрити з картками, перейменувати чи видалити. Анонімний чат тимчасовий, про що попереджає смужка вгорі панелі.
 - **Пояснює, а не переписує**: дані показують UI-картки, модель додає короткий коментар і відповідає на конкретні питання.
 
 Приклад діалогу:
@@ -65,7 +66,8 @@ AI-помічник для системи продажу залізничних 
 | API | FastAPI, Server-Sent Events, Pydantic, pydantic-settings |
 | Агент | LangGraph (`StateGraph`, `ToolNode`, checkpointer), LangChain tools |
 | LLM | `init_chat_model`: OpenAI (gpt-5.4-mini за замовчуванням), Google Gemini |
-| Інтеграція | async httpx-клієнт .NET API; JWT користувача передається далі |
+| Інтеграція | async httpx-клієнт .NET API; JWT користувача перевіряється (PyJWT) і передається далі |
+| Дані | PostgreSQL: SQLAlchemy 2.0 (async) + Alembic для своїх таблиць, `AsyncPostgresSaver` для стану розмов |
 | Розробка | uv, pytest + pytest-asyncio, ruff |
 | Запуск | Docker (multi-stage, uv), Docker Compose, nginx (`/agent/`) |
 
@@ -82,7 +84,8 @@ flowchart LR
     T --> R["Резолвер станцій"]
     T --> C["Клієнт бекенду (httpx)"]
     C --> NET[".NET API"]
-    G <--> M[("Checkpointer: пам'ять розмови")]
+    G <--> M[("Checkpointer: пам'ять розмови<br/>Postgres / пам'ять процесу")]
+    API --> CH[("chats: власник і назва<br/>SQLAlchemy")]
 ```
 
 Агент — написаний вручну LangGraph `StateGraph`, класичний цикл виклику інструментів:
@@ -108,6 +111,9 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | **Тимчасова бронь — без підтвердження людиною.** Вона безкоштовна, спливає сама й скасовується з кошика. | Підтвердження потрібне там, де дія незворотна, тобто для купівлі. |
 | **Паралельні броні виконуються по черзі** (lock у контексті запиту), а кошик надсилає фронтенд. | Два виклики не оберуть те саме місце й не перевищать ліміт кошика. |
 | **Пам'ять на сервері** через checkpointer за `thread_id`; модель бачить вікно з 40 останніх повідомлень. | Уточнення використовують попередні результати, а вартість довгого чату обмежена. |
+| **Два сховища стану розмов**: Postgres для тих, хто увійшов, пам'ять процесу для анонімів. Граф той самий, різниться лише checkpointer. | Анонімні розмови не засмічують базу, а чужий `thread_id` з іншого сховища просто не знаходиться. |
+| **Власника чату визначає JWT**, який агент перевіряє сам (той самий ключ, видавець і аудиторія, що в бекенду). Чужий чат повертає 404, як неіснуючий. | Без запиту до .NET на кожне повідомлення; `thread_id` уже не єдиний захист розмови. |
+| **Окремий Postgres агента**, а не MySQL бекенду. | Схемою MySQL керують міграції .NET; LangGraph офіційно підтримує Postgres; там же буде pgvector для RAG. |
 | **Модель не прив'язана до провайдера**: `init_chat_model("provider:model")`. | Перемикання OpenAI ↔ Gemini — одна змінна оточення. |
 | **Системний промпт збирається на кожен запит** із сьогоднішньою датою (київський час). | Модель розуміє «завтра» і «в п'ятницю». |
 
@@ -136,10 +142,14 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `POST` | `/chat` | Надіслати повідомлення й отримати повну відповідь: `{thread_id, answer, steps, usage}`. |
 | `POST` | `/chat/stream` | Те саме потоком Server-Sent Events (використовує веб-чат). |
 | `GET` | `/trains/{train_race_id}/carriages?from=&to=` | Свіжий склад поїзда в тому ж форматі, що й подія `train_carriages`, без LLM. Кнопка «Оновити» на картці складу і автооновлення після броні. |
+| `GET` | `/chats` | Збережені чати користувача, від останнього активного (потрібен вхід). |
+| `GET` | `/chats/{id}/messages` | Повідомлення чату з кроками агента і картками (ті самі події, що в SSE). |
+| `PATCH` | `/chats/{id}` | Перейменувати чат: `{title}`. |
+| `DELETE` | `/chats/{id}` | Видалити чат разом зі станом розмови. |
 | `GET` | `/health` | Перевірка, що сервіс живий (Docker healthcheck). |
 | `GET` | `/debug/search-trains`, `/debug/search-trains/compact` | Сира і стиснута відповідь бекенду. Лише з `AGENT_DEBUG_ENDPOINTS=true`. |
 
-Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`. `cart` необов'язковий: це місця з кошика сайту для перевірки ліміту й дублікатів. `page` — шлях сторінки, яку бачить користувач; моделі йде не він, а опис відомої сторінки (довільний текст з адреси в промпт не потрапляє). Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API.
+Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`. `cart` необов'язковий: це місця з кошика сайту для перевірки ліміту й дублікатів. `page` — шлях сторінки, яку бачить користувач; моделі йде не він, а опис відомої сторінки (довільний текст з адреси в промпт не потрапляє). Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API. Якщо користувач увійшов, перше повідомлення створює чат у його списку (назва — початок повідомлення), а продовжити чат може лише власник (інакше 404). Недійсний чи прострочений токен дає 401, а не анонімний чат.
 
 **SSE-події `/chat/stream`:**
 
@@ -174,6 +184,10 @@ Swagger: `/docs`. За nginx сайту — `http://localhost:50994/agent/docs`.
 | `AGENT_ROOT_PATH` | — | Зовнішній префікс шляху (`/agent` за nginx). |
 | `AGENT_DEBUG_ENDPOINTS` | `false` | Вмикає `/debug/*`. |
 | `OPENAI_API_KEY` / `GOOGLE_API_KEY` | — | Ключ обраного провайдера. |
+| `AGENT_JWT_SECRET_KEY` | — | Ключ підпису JWT бекенду (compose передає `JWT_SECRET_KEY`). Без нього всі вважаються анонімами. |
+| `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE` | `RailwayCore` / `RailwayAPI` | Очікувані видавець і аудиторія токена. |
+| `AGENT_DB_HOST` | — | Postgres для історії чатів (`agent-db` у compose). Без нього розмови живуть лише в пам'яті процесу. |
+| `AGENT_DB_PORT` / `AGENT_DB_NAME` / `AGENT_DB_USER` / `AGENT_DB_PASSWORD` | `5432` / `railway_agent` / `agent` / — | Решта підключення до Postgres. |
 
 ### Перевірені моделі
 
@@ -215,7 +229,14 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Тести покривають інструменти (розпізнавання, тексти помилок, компактний JSON, UI-картки), адаптери, клієнт бекенду, граф (вікно історії, незавершені виклики інструментів), ендпоінти чату (пам'ять, порядок SSE-подій, помилки) і налаштування моделі.
+Тести покривають інструменти (розпізнавання, тексти помилок, компактний JSON, UI-картки), адаптери, клієнт бекенду, граф (вікно історії, незавершені виклики інструментів), ендпоінти чату (пам'ять, порядок SSE-подій, помилки), історію чатів (власник, чужий чат — 404, аноніми не зберігаються; таблиця chats на SQLite), перевірку JWT і налаштування моделі.
+
+Нова міграція після зміни моделей у `db/models.py` (потрібен запущений Postgres, змінні `AGENT_DB_*`):
+
+```bash
+uv run alembic revision --autogenerate -m "add something"
+uv run alembic check   # схема в базі збігається з моделями
+```
 
 ---
 
@@ -225,6 +246,7 @@ uv run ruff format --check .
 src/railway_agent/
 ├── main.py              # FastAPI-застосунок, lifespan, логування (≈ Program.cs)
 ├── config.py            # налаштування зі змінних AGENT_*
+├── auth.py              # id користувача з JWT бекенду
 ├── llm.py               # єдине місце, де створюється модель
 ├── agent/
 │   ├── graph.py         # граф LangGraph, вікно історії, логування токенів
@@ -240,7 +262,8 @@ src/railway_agent/
 │   └── reservation.py
 ├── backend_client/      # async httpx-клієнт .NET API, моделі, помилки
 ├── stations/            # резолвер назв станцій (+ station_names.json)
-└── api/                 # /chat, /chat/stream, /trains, /health, /debug
+├── db/                  # Postgres: модель Chat, ChatRepository, міграції Alembic
+└── api/                 # /chat, /chat/stream, /chats, /trains, /health, /debug
 tests/                   # pytest; бекенд через httpx.MockTransport, LLM — фейк зі сценарієм
 ```
 
@@ -250,7 +273,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 
 **Відомі обмеження:**
 
-- Пам'ять у процесі (`InMemorySaver`): розмови зникають після перезапуску, розмову захищає лише UUID (не прив'язаний до користувача), старі розмови не видаляються.
+- Анонімні розмови живуть у пам'яті процесу: зникають після перезапуску, а давні не видаляються автоматично.
 - `station_names.json` — ручна копія словника з бекенду.
 - Агент лише тимчасово бронює місце; скасування броні, купівля й повернення квитків — на сайті.
 - Кілька місць бронюються окремими запитами до бекенду, а не однією транзакцією: якщо місце займуть між запитами, буде заброньовано частину, і агент так і скаже.
@@ -261,7 +284,8 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 - [ ] Зрозуміле повідомлення про ліміт запитів LLM.
 - [ ] Evals: автоматичний набір сценаріїв діалогу на справжній моделі (порівняння моделей і змін промпту).
 - [x] Інструменти навігації (пошук, вагони поїзда, кошик, мої квитки, профіль) і поточна сторінка в контексті агента.
-- [ ] Постійна пам'ять (Postgres checkpointer), прив'язка розмов до користувачів, очищення.
+- [x] Історія чатів у Postgres для тих, хто увійшов: список, відкриття з картками, перейменування, видалення.
+- [ ] Автоочищення давніх анонімних розмов у пам'яті.
 - [ ] Спостережуваність (трейси в Langfuse).
 - [x] Тимчасова резервація місця з чату: квиток потрапляє в кошик сайту.
 - [ ] Купівля квитка з підтвердженням людиною (LangGraph `interrupt`).
@@ -297,11 +321,12 @@ Built with **FastAPI + LangGraph + LangChain** as a separate service next to the
 - **Reserve a seat temporarily** on request: by type, class, berth or exact place. The ticket appears in the site's cart with a timer.
 - **Navigate the site**: "open the carriages of 21Ш", "go to the cart": the site opens the page itself. The agent knows which page the user is on, so it understands "this train".
 - **Remember the conversation**: follow-up questions ("which one is cheapest in a coupe?") are answered from earlier results without searching again.
+- **Chat history**: for signed-in users, conversations are stored in Postgres and can be reopened with their cards, renamed or deleted. An anonymous chat is temporary, and a strip at the top of the panel says so.
 - **Explain, not re-list**: the data is shown by the UI as cards; the model adds a short comment and answers specific questions.
 
 ## Tech stack
 
-FastAPI with Server-Sent Events · LangGraph (`StateGraph`, `ToolNode`, checkpointer) · LangChain tools · `init_chat_model` with OpenAI (gpt-5.4-mini by default) or Google Gemini · async httpx client for the .NET API · uv, pytest, ruff · Docker multi-stage build, Docker Compose, nginx.
+FastAPI with Server-Sent Events · LangGraph (`StateGraph`, `ToolNode`, checkpointer) · LangChain tools · `init_chat_model` with OpenAI (gpt-5.4-mini by default) or Google Gemini · async httpx client for the .NET API · PostgreSQL with SQLAlchemy 2.0 (async), Alembic and `AsyncPostgresSaver` · PyJWT · uv, pytest, ruff · Docker multi-stage build, Docker Compose, nginx.
 
 ## Architecture
 
@@ -314,6 +339,9 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 - The **`agent` node** sends the system prompt and recent history to the model, with tool schemas bound.
 - The **`tools` node** (`ToolNode`) runs every requested tool call, in parallel when there are several.
 - **`RECURSION_LIMIT = 12`** caps the steps per request.
+- **Two stores for conversation state**: Postgres for signed-in users, process memory for anonymous ones. The graph is the same; only the checkpointer differs.
+- **The chat owner comes from the JWT**, which the agent verifies itself with the backend's key, issuer and audience. Someone else's chat returns 404, like a missing one.
+- **A separate Postgres for the agent**, not the backend's MySQL: .NET migrations own that schema, LangGraph officially supports Postgres, and pgvector for RAG will live there too.
 
 ### Key design decisions
 
@@ -348,13 +376,14 @@ The group (search / navigation / booking / info) colors the UI chip; the tool it
 - `POST /chat` returns the full answer.
 - `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `navigate`, `text`, `done`, `error`.
 - `GET /trains/{train_race_id}/carriages?from=&to=` returns a fresh train composition in the `train_carriages` format, without the LLM: the refresh button on the chat card and the auto-refresh after a reservation use it.
+- `GET /chats`, `GET /chats/{id}/messages`, `PATCH /chats/{id}`, `DELETE /chats/{id}`: the signed-in user's saved chats (list, messages with cards, rename, delete).
 - `GET /health` is the liveness check.
 
 Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`; `cart` is optional and lists the seats in the site's cart; `page` is the path the user is on, and the model gets only a description of a known page. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
 
 ## Configuration
 
-Environment variables with the `AGENT_` prefix: `AGENT_MODEL` (default `openai:gpt-5.4-mini`), `AGENT_MODEL_REASONING_EFFORT`, `AGENT_MODEL_TIMEOUT_SECONDS`, `AGENT_MODEL_MAX_RETRIES`, `AGENT_BACKEND_BASE_URL`, `AGENT_BACKEND_TIMEOUT_SECONDS`, `AGENT_ROOT_PATH`, `AGENT_DEBUG_ENDPOINTS`, plus the provider key (`OPENAI_API_KEY` or `GOOGLE_API_KEY`).
+Environment variables with the `AGENT_` prefix: `AGENT_MODEL` (default `openai:gpt-5.4-mini`), `AGENT_MODEL_REASONING_EFFORT`, `AGENT_MODEL_TIMEOUT_SECONDS`, `AGENT_MODEL_MAX_RETRIES`, `AGENT_BACKEND_BASE_URL`, `AGENT_BACKEND_TIMEOUT_SECONDS`, `AGENT_ROOT_PATH`, `AGENT_DEBUG_ENDPOINTS`, `AGENT_JWT_SECRET_KEY` / `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE`, `AGENT_DB_HOST` / `AGENT_DB_PORT` / `AGENT_DB_NAME` / `AGENT_DB_USER` / `AGENT_DB_PASSWORD`, plus the provider key (`OPENAI_API_KEY` or `GOOGLE_API_KEY`).
 
 Models tried on the same dialog scenarios:
 
@@ -374,13 +403,13 @@ uv run pytest && uv run ruff check .                        # no network needed
 
 **Known limitations:**
 
-- Memory is in process: conversations are lost on restart and are not bound to users.
+- Anonymous conversations live in process memory: they are lost on restart, and old ones are not cleaned up automatically.
 - The station dictionary is a manual copy of the backend one.
 - The agent only reserves a seat temporarily; cancelling a reservation, buying and returning tickets happen on the site.
 - Several seats are reserved with separate backend requests, not one transaction: if a seat is taken in between, only part is reserved, and the agent says so.
 - When the LLM provider rate-limits, the user sees a generic error message.
 
-**Next steps:** a clear rate-limit message, evals, persistent memory, Langfuse tracing, ticket purchase with human confirmation, and RAG over the rules and FAQ.
+**Next steps:** a clear rate-limit message, evals, Langfuse tracing, ticket purchase with human confirmation, and RAG over the rules and FAQ.
 
 ## Author
 

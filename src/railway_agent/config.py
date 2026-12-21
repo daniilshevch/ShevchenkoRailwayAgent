@@ -9,8 +9,10 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator
+from psycopg.conninfo import make_conninfo
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
@@ -41,11 +43,58 @@ class Settings(BaseSettings):
     # ~3 с з "low". Агенту глибокі роздуми не потрібні: дані дають інструменти.
     model_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
-    @field_validator("model_reasoning_effort", mode="before")
+    # JWT користувача: той самий ключ, видавець і аудиторія, що й у .NET бекенду.
+    # Агент сам перевіряє підпис і бере з токена id користувача (власника чатів).
+    # Без ключа всі вважаються анонімами: історія чатів не зберігається.
+    jwt_secret_key: SecretStr | None = None
+    jwt_issuer: str = "RailwayCore"
+    jwt_audience: str = "RailwayAPI"
+
+    # Postgres агента (історія чатів). Без db_host історія живе в пам'яті процесу (як у тестах)
+    db_host: str | None = None
+    db_port: int = 5432
+    db_name: str = "railway_agent"
+    db_user: str = "agent"
+    db_password: SecretStr | None = None
+
+    @field_validator(
+        "model_reasoning_effort", "jwt_secret_key", "db_host", "db_password", mode="before"
+    )
     @classmethod
     def _empty_is_default(cls, value: object) -> object:
         # docker compose передає незадану змінну як порожній рядок
         return value or None
+
+    @property
+    def history_enabled(self) -> bool:
+        """Чи зберігати чати користувачів у Postgres."""
+        return self.db_host is not None
+
+    def _password(self) -> str | None:
+        return self.db_password.get_secret_value() if self.db_password else None
+
+    @property
+    def database_url(self) -> URL:
+        """Адреса для SQLAlchemy й Alembic. URL.create сам екранує спецсимволи в паролі."""
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.db_user,
+            password=self._password(),
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
+        )
+
+    @property
+    def postgres_conninfo(self) -> str:
+        """Те саме підключення у форматі psycopg — для checkpointer'а LangGraph."""
+        return make_conninfo(
+            host=self.db_host or "",
+            port=self.db_port,
+            dbname=self.db_name,
+            user=self.db_user,
+            password=self._password() or "",
+        )
 
 
 @lru_cache
