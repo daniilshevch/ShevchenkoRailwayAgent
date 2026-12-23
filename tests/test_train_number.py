@@ -1,12 +1,12 @@
 """Номер поїзда без літери: «8» — це «8Ш», а перепитуємо лише коли таких кілька."""
 
 import pytest
+from test_purchase_tool import ticket
+from test_tool_steps import CountingBackend, reserve
 
 from railway_agent.adapters.reservation import CartTicket
 from railway_agent.agent.context import CartSeat
 from railway_agent.agent.tools import _matching_numbers, _select_for_purchase
-from tests.test_purchase_tool import ticket
-from tests.test_tool_steps import CountingBackend, reserve
 
 NUMBERS = ["7Ш", "107Ш", "21Ш", "2К"]
 

@@ -6,6 +6,7 @@ FakeBackend пам'ятає заброньовані місця й, як спр�
 
 import asyncio
 import json
+import re
 from datetime import date
 
 import httpx
@@ -132,6 +133,33 @@ async def test_unnamed_carriage_type_is_clarified() -> None:
     output = await reserve(logged_in(backend))
     assert backend.bookings == [] and output.ui is None
     assert "Купе" in output.text and "Плацкарт" in output.text
+
+
+async def test_cheapest_does_not_ask_for_type_and_takes_lowest_price() -> None:
+    backend = FakeBackend()
+    options = (await reserve(logged_in(backend))).text  # «Плацкарт (від N грн), Купе (від ...)»
+    lowest = min(int(price) for price in re.findall(r"від (\d+) грн", options))
+    output = await reserve(logged_in(backend), cheapest=True)
+    assert json.loads(output.text)["price"] == lowest
+    assert len(backend.bookings) == 1
+
+
+async def test_cheapest_group_does_not_turn_compartment_into_platskart() -> None:
+    backend = FakeBackend()
+    ctx = logged_in(backend)
+    output = await reserve(ctx, count=2, same_compartment=True, cheapest=True)
+    assert backend.bookings == [] and "carriage_type" in output.text
+    wish = {"carriage_type": "Купе", "cheapest": True}
+    output = await reserve(ctx, count=2, same_compartment=True, **wish)
+    assert len(backend.bookings) == 2
+
+
+async def test_word_instead_of_train_number_is_not_a_missing_train() -> None:
+    backend = FakeBackend()
+    for wrong in ("найдешевший", ""):
+        output = await reserve(logged_in(backend), wrong)
+        assert "має бути номером" in output.text and "8Ш" in output.text
+    assert backend.bookings == []
 
 
 async def test_missing_train_is_not_substituted() -> None:

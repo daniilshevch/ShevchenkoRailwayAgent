@@ -331,6 +331,13 @@ async def _find_race(
     if steps is not None:
         steps.fail("такого поїзда на цю дату немає")
     available = ", ".join(by_number)
+    if available and not any(char.isdigit() for char in wanted):
+        # Модель передала не номер («», «найдешевший»): це її помилка, а не відсутній поїзд
+        return ToolOutput(
+            f"train_number має бути номером поїзда. Є поїзди: {available}. Якщо користувач просив "
+            "найдешевший чи найшвидший — сам обери ОДИН за результатами пошуку й повтори виклик "
+            "з його номером. Якщо поїзд не названо і побажань немає — запитай, який потрібен."
+        )
     return ToolOutput(
         f"Поїзда {wanted} {start.ukrainian} → {end.ukrainian} на "
         f"{departure_date.isoformat()} немає. "
@@ -798,15 +805,26 @@ def _in_cart(ctx: AgentContext, train_race_id: str) -> set[tuple[int, int]]:
     return {(s.carriage, s.place) for s in ctx.cart.seats if s.train_race_id == train_race_id}
 
 
-def _type_question(carriages: list[Carriage], wish: SeatWish) -> ToolOutput | None:
+def _type_question(
+    carriages: list[Carriage], wish: SeatWish, grouped: bool = False
+) -> ToolOutput | None:
     """Тип вагона не названо, а в поїзді їх кілька — спершу треба запитати користувача."""
+    if wish.cheapest and not grouped:
+        return None
     types = free_types(carriages, wish)
     if wish.carriage_type is None and wish.carriage_number is None and len(types) > 1:
         options = ", ".join(f"{name} (від {price} грн)" for name, price in types.items())
+        if wish.cheapest:
+            # «Найдешевше в одному купе»: без типу код узяв би дешевший відсік плацкарту
+            return ToolOutput(
+                f"Нічого не заброньовано: для місць разом назви carriage_type. Є {options}. "
+                "Користувач сказав «купе» — повтори виклик із «Купе»; тип не згадував — із "
+                "найдешевшим. Користувача не перепитуй."
+            )
         return ToolOutput(
             f"Нічого не заброньовано: тип вагона не названо, а в поїзді є {options}. "
             "Запитай користувача, який тип обрати. Якщо він уже сказав, що байдуже або "
-            "найдешевше, — виклич інструмент ще раз із найдешевшим типом."
+            "найдешевше, — не питай, а виклич інструмент ще раз із cheapest=True."
         )
     return None
 
@@ -823,7 +841,7 @@ async def _plan_compartment(
         return full
     carriages = full.carriage_statistics_list
     booking.steps.start("seat", "Вибір місця")
-    question = _type_question(carriages, wish)
+    question = _type_question(carriages, wish, grouped=True)
     if question is not None:
         booking.steps.fail("треба уточнити тип вагона")
         return question
@@ -871,6 +889,19 @@ class ReserveSeatArgs(GetTrainCarriagesArgs):
         description="True, якщо всі місця мають бути в одному купе (відсіку): «в одному купе», "
         "«разом», «поруч»",
     )
+    cheapest: bool = Field(
+        default=False,
+        description="True, якщо користувач просить найдешевше або йому байдуже, який вагон: "
+        "тоді тип і клас (якщо їх не названо) інструмент обере сам і не перепитає",
+    )
+
+
+# Маленька модель часто зупинялася на броні, хоча просили купити. Нагадування поруч із
+# результатом діє краще, ніж правило в довгому промпті
+_AFTER_RESERVATION = (
+    "\nДалі: якщо користувач просив КУПИТИ — зараз же виклич purchase_tickets для цих місць, "
+    "без запитань. Якщо просив лише забронювати — purchase_tickets не викликай."
+)
 
 
 @tool("reserve_seat", args_schema=ReserveSeatArgs, response_format="content_and_artifact")
@@ -887,6 +918,7 @@ async def reserve_seat(
     place: int | None = None,
     count: int = 1,
     same_compartment: bool = False,
+    cheapest: bool = False,
 ) -> tuple[str, dict[str, Any] | list[dict[str, Any]] | None]:
     """Тимчасово бронює місця в поїзді й кладе квитки в кошик користувача на сайті.
 
@@ -901,6 +933,7 @@ async def reserve_seat(
     Кількість: «2 нижніх у вагоні 5» — ОДИН виклик з count=2, carriage_number=5,
     berth="нижнє". Бронюй усю названу кількість одразу, не питай про кожне місце окремо.
     Конкретні номери місць («5 і 7») — окремий виклик на кожне, з place і без count.
+    «Найдешевше», «байдуже» — cheapest=True; поїзд обери сам із результатів пошуку.
     «В одному купе», «разом», «поруч» — додай same_compartment=True: інструмент знайде
     купе (відсік), де вільно стільки місць, або нічого не бронюватиме.
 
@@ -913,7 +946,7 @@ async def reserve_seat(
             {"type": STEP_EVENT, "id": runtime.tool_call_id, "step": step}
         )
     )
-    wish = SeatWish(carriage_type, carriage_class, berth, carriage_number, place)
+    wish = SeatWish(carriage_type, carriage_class, berth, carriage_number, place, cheapest)
     output = await run_reserve_seat(
         runtime.context,
         train_number,
@@ -928,7 +961,8 @@ async def reserve_seat(
     # Кроки — останніми: у збереженому чаті вони з'являться з того самого artifact'а
     cards = output.ui if isinstance(output.ui, list) else [output.ui]
     events = [event for event in (*cards, steps.artifact()) if event is not None]
-    return output.text, events or None
+    is_complete = sum(card is not None for card in cards) == count
+    return output.text + (_AFTER_RESERVATION if is_complete else ""), events or None
 
 
 class SeatRef(BaseModel):

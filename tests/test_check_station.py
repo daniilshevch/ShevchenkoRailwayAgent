@@ -4,11 +4,11 @@ import json
 
 import httpx
 import pytest
+from test_schedule_tool import DAY, backend
+from test_tools import FIXTURE as SEARCH_FIXTURE
+from test_tools import make_ctx, must_not_call
 
 from railway_agent.agent.tools import run_get_train_schedule, run_search_trains
-from tests.test_schedule_tool import DAY, backend
-from tests.test_tools import FIXTURE as SEARCH_FIXTURE
-from tests.test_tools import make_ctx, must_not_call
 
 
 async def schedule_check(station: str) -> dict:

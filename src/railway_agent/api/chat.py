@@ -48,6 +48,7 @@ from railway_agent.agent.purchase import (
     pending_proposals,
     proposal_of,
 )
+from railway_agent.agent.reply_text import ReplyFilter
 from railway_agent.agent.steps import STEP_EVENT, STEPS_EVENT
 from railway_agent.api.dependencies import (
     get_agent_graph,
@@ -450,6 +451,7 @@ async def _stream_run(
 ) -> AsyncIterator[ServerSentEvent]:
     """Один запуск графа -> події SSE (спільне для нового повідомлення і підтвердження)."""
     usage = TokenUsage()
+    reply = ReplyFilter()  # JSON на початку відповіді користувачу не показуємо
     try:
         # Три режими одночасно: "messages" — токени моделі по мірі генерації,
         # "updates" — завершені кроки вузлів (повні tool_calls, результати, токени),
@@ -468,8 +470,9 @@ async def _stream_run(
                     metadata.get("langgraph_node") == AGENT_NODE
                     and isinstance(message, AIMessageChunk)
                     and message.text
+                    and (delta := reply.feed(message.text))
                 ):
-                    yield ServerSentEvent(event="text", data={"delta": message.text})
+                    yield ServerSentEvent(event="text", data={"delta": delta})
                 continue
 
             if mode == "custom":
@@ -488,6 +491,8 @@ async def _stream_run(
                 for message in (update or {}).get("messages", []):
                     if isinstance(message, AIMessage):
                         usage.add(message)
+                        if rest := reply.finish():
+                            yield ServerSentEvent(event="text", data={"delta": rest})
                         for call in message.tool_calls:
                             yield ServerSentEvent(
                                 event="tool_call",

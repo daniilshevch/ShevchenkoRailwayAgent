@@ -25,6 +25,8 @@ class SeatWish:
     berth: str | None = None  # нижнє / верхнє
     carriage_number: int | None = None
     place: int | None = None
+    # «найдешевше», «байдуже який»: тип не названо, але й питати не треба — беремо найдешевший
+    cheapest: bool = False
 
     def matches_carriage(self, carriage: Carriage) -> bool:
         wanted_class = (self.carriage_class or "").strip().upper().translate(_CLASS_TO_LATIN)
