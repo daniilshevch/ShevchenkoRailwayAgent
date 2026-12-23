@@ -38,6 +38,7 @@ class PurchaseTicket(BaseModel):
     ticket_id: int
     train_race_id: str
     train_number: str
+    train_class: str | None = None  # у чатах, збережених раніше, цього поля немає
     # англійські назви — за ними (разом з рейсом, вагоном і місцем) картка знаходить квиток у кошику
     trip_from_id: str
     trip_to_id: str
@@ -127,6 +128,7 @@ def make_proposal(
             ticket_id=ticket.id,
             train_race_id=ticket.train_race_id,
             train_number=ukrainian_train_number(ticket.train_race_id.split("_")[0]),
+            train_class=ticket.train_route_quality_class,
             trip_from_id=ticket.trip_starting_station,
             trip_to_id=ticket.trip_ending_station,
             trip_from=stations.to_ukrainian(ticket.trip_starting_station),

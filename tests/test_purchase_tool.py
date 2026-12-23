@@ -148,6 +148,7 @@ def test_nothing_is_bought_until_confirmed(start) -> None:
     assert [kind for kind, _ in events] == ["thread", "tool_call", "purchase_confirmation", "done"]
     card = events[2][1]
     assert card["id"] == "buy_1" and card["total"] == 1200
+    assert {t["train_class"] for t in card["tickets"]} == {"A"}  # мітка класу на картці
     assert [(t["train_number"], t["place"], t["berth"]) for t in card["tickets"]] == [
         ("8Ш", 5, "нижнє"),
         ("8Ш", 6, "верхнє"),

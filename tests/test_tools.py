@@ -115,7 +115,7 @@ def test_model_sees_only_business_arguments() -> None:
     schema = convert_to_openai_tool(search_trains)["function"]
     assert schema["name"] == "search_trains"
     arguments = set(schema["parameters"]["properties"])
-    assert arguments == {"from_station", "to_station", "departure_date"}
+    assert arguments == {"from_station", "to_station", "departure_date", "check_station"}
 
 
 def test_every_tool_has_ui_group() -> None:

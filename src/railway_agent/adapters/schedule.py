@@ -13,6 +13,7 @@ from datetime import date, datetime
 from pydantic import BaseModel
 
 from railway_agent.adapters.search import ukrainian_train_number
+from railway_agent.adapters.stops import StationCheck
 from railway_agent.backend_client import TrainRaceSearchResult, TrainStop
 from railway_agent.stations import StationResolver
 
@@ -56,6 +57,8 @@ class CompactStop(BaseModel):
 
 class CompactSchedule(BaseModel):
     train_number: str  # українською: "8Ш"
+    # Відповідь на «чи зупиняється на станції X»; стоїть перед зупинками, щоб її не проґавити
+    check: StationCheck | None = None
     route: str  # повний маршрут: "Ізмаїл → Чернівці"
     trip_from: str | None = None  # станції поїздки пасажира, якщо вони є в маршруті
     trip_to: str | None = None
@@ -66,13 +69,17 @@ class CompactSchedule(BaseModel):
 
 
 def compact_schedule(
-    race: TrainRaceSearchResult, stops: list[TrainStop], stations: StationResolver
+    race: TrainRaceSearchResult,
+    stops: list[TrainStop],
+    stations: StationResolver,
+    check: StationCheck | None = None,
 ) -> CompactSchedule:
     """race — рейс із пошуку (номер, назва), stops — його розклад."""
     names = [stations.to_ukrainian(stop.station_title) for stop in stops]
     roles = [_trip_role(stop) for stop in stops]
     return CompactSchedule(
         train_number=ukrainian_train_number(race.train_route_id),
+        check=check,
         route=f"{names[0]} → {names[-1]}",
         trip_from=next((n for n, r in zip(names, roles, strict=True) if r == "start"), None),
         trip_to=next((n for n, r in zip(names, roles, strict=True) if r == "end"), None),

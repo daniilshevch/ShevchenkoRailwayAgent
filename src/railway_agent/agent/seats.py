@@ -25,6 +25,8 @@ class SeatWish:
     berth: str | None = None  # нижнє / верхнє
     carriage_number: int | None = None
     place: int | None = None
+    # «найдешевше», «байдуже який»: тип не названо, але й питати не треба — беремо найдешевший
+    cheapest: bool = False
 
     def matches_carriage(self, carriage: Carriage) -> bool:
         wanted_class = (self.carriage_class or "").strip().upper().translate(_CLASS_TO_LATIN)
@@ -63,15 +65,15 @@ def _type_ua(carriage: Carriage) -> str:
     return CARRIAGE_TYPES_UA.get(carriage.carriage_type, carriage.carriage_type)
 
 
-def pick_seat(
+def matching_seats(
     carriages: Iterable[Carriage], wish: SeatWish, taken: set[tuple[int, int]]
-) -> Seat | None:
-    """Найдешевше вільне місце, що відповідає всім умовам; None — такого немає.
+) -> list[Seat]:
+    """Усі вільні місця, що відповідають усім умовам.
 
     taken — (вагон, місце), які вже лежать у кошику користувача: для бекенду вони ще
     можуть бути вільними, але брати їх удруге не можна.
     """
-    candidates = [
+    return [
         Seat(carriage, place)
         for carriage in carriages
         if wish.matches_carriage(carriage)
@@ -80,12 +82,18 @@ def pick_seat(
         and (carriage.carriage_position_in_squad, place) not in taken
     ]
 
+
+def pick_seat(
+    carriages: Iterable[Carriage], wish: SeatWish, taken: set[tuple[int, int]]
+) -> Seat | None:
+    """Найдешевше вільне місце, що відповідає всім умовам; None — такого немає."""
+
     def preference(seat: Seat) -> tuple[float, bool, int, int]:
         is_side = seat.carriage.carriage_type == "Platskart" and seat.place >= _FIRST_SIDE_PLACE
         carriage_number = seat.carriage.carriage_position_in_squad
         return seat.carriage.ticket_price, is_side, carriage_number, seat.place
 
-    return min(candidates, key=preference, default=None)
+    return min(matching_seats(carriages, wish, taken), key=preference, default=None)
 
 
 # Місць у купе (відсіку): купе 1 — місця 1-4, купе 2 — 5-8 ...; у СВ по два

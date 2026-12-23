@@ -254,6 +254,11 @@ def test_cart_from_request_reaches_tool_and_reservation_is_streamed() -> None:
     by_kind = dict(events)
     assert by_kind["tool_call"]["group"] == "booking"
     assert by_kind["ticket_reserved"]["ticket"]["place_in_carriage"] == 7  # 5 — уже в кошику
+    # кроки всередині інструмента йдуть наживо, між викликом і результатом
+    kinds = [kind for kind, _ in events]
+    assert kinds.index("tool_call") < kinds.index("tool_step") < kinds.index("tool_result")
+    assert by_kind["tool_step"]["id"] == "call_1"
+    assert {s["status"] for s in by_kind["tool_steps"]["steps"]} == {"done"}
     # artifact лишається в ToolMessage, але провайдеру LLM надсилається тільки content
     assert "guid-secret" not in str([m.content for call in model.received for m in call])
     assert "guid-secret" not in by_kind["tool_result"]["preview"]

@@ -33,6 +33,7 @@ from langgraph.types import Send
 from railway_agent.agent.context import AgentContext
 from railway_agent.agent.prompts import build_system_prompt
 from railway_agent.agent.purchase import describe_cart_seat
+from railway_agent.agent.reply_text import clean_reply
 from railway_agent.agent.tools import TOOLS
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,11 @@ def build_agent_graph(
         response = await model_with_tools.ainvoke([SystemMessage(system), *history])
         if isinstance(response, AIMessage):
             _log_model_call(model_name, system, history, tools_chars, response)
+            if isinstance(response.content, str):
+                cleaned = clean_reply(response.content)
+                if cleaned != response.content:
+                    logger.warning("Модель почала відповідь з JSON — прибрано")
+                    response = response.model_copy(update={"content": cleaned})
         return {"messages": [response]}
 
     def route_after_model(state: MessagesState) -> str | list[Send]:
