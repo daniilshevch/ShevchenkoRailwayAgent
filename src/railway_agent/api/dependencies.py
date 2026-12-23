@@ -18,6 +18,7 @@ from railway_agent.backend_client import BackendClient
 from railway_agent.db import ChatRepository
 from railway_agent.llm import create_chat_model
 from railway_agent.stations import StationResolver
+from railway_agent.tracing import Tracing
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,10 @@ def get_backend_client(request: Request) -> BackendClient:
 
 def get_station_resolver(request: Request) -> StationResolver:
     return request.app.state.station_resolver
+
+
+def get_tracing(request: Request) -> Tracing:
+    return request.app.state.tracing
 
 
 def get_chat_model(request: Request) -> BaseChatModel:
