@@ -48,6 +48,7 @@ from railway_agent.agent.purchase import (
     pending_proposals,
     proposal_of,
 )
+from railway_agent.agent.steps import STEP_EVENT, STEPS_EVENT
 from railway_agent.api.dependencies import (
     get_agent_graph,
     get_backend_client,
@@ -292,6 +293,11 @@ def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
     return messages
 
 
+def _is_steps(item: object) -> bool:
+    """Кроки всередині інструмента: стосуються самого виклику, а не окремої картки."""
+    return isinstance(item, dict) and item.get("type") == STEPS_EVENT
+
+
 def _ui_events(message: ToolMessage) -> list[tuple[str, dict]]:
     """artifact інструмента -> події для UI: [(тип, дані)].
 
@@ -301,11 +307,14 @@ def _ui_events(message: ToolMessage) -> list[tuple[str, dict]]:
     """
     artifact = message.artifact
     items = artifact if isinstance(artifact, list) else [artifact]
+    cards = [item for item in items if not _is_steps(item)]
     events = []
     for index, item in enumerate(items):
         if isinstance(item, dict) and isinstance(item.get("type"), str):
             event_id = (
-                message.tool_call_id if len(items) == 1 else f"{message.tool_call_id}:{index}"
+                message.tool_call_id
+                if len(cards) == 1 or _is_steps(item)
+                else f"{message.tool_call_id}:{index}"
             )
             payload = {key: value for key, value in item.items() if key != "type"}
             events.append((item["type"], {"id": event_id, **payload}))
@@ -388,6 +397,9 @@ async def chat_stream(
     - `thread`      {thread_id} — завжди першою: id розмови для наступних запитів;
     - `tool_call`   {id, tool, group, args} — агент вирішив викликати інструмент;
     - `tool_result` {id, tool, status, preview} — інструмент відпрацював (success / error);
+    - `tool_step`   {id, step} — крок усередині інструмента почався або завершився. Його робить
+      код, а не модель; id — виклик інструмента, step — {key, title, detail, status};
+    - `tool_steps`  {id, steps} — усі кроки виклику разом, коли він завершився;
     - `train_cards` {id, trains} — дані для карток поїздів (моделі не надсилаються);
     - `train_schedule`, `train_carriages` — так само дані для картки розкладу і складу;
     - `ticket_reserved` {id, ticket, ...} — місце заброньовано, квиток треба додати в кошик
@@ -439,13 +451,14 @@ async def _stream_run(
     """Один запуск графа -> події SSE (спільне для нового повідомлення і підтвердження)."""
     usage = TokenUsage()
     try:
-        # Два режими одночасно: "messages" — токени моделі по мірі генерації,
-        # "updates" — завершені кроки вузлів (повні tool_calls, результати, токени)
+        # Три режими одночасно: "messages" — токени моделі по мірі генерації,
+        # "updates" — завершені кроки вузлів (повні tool_calls, результати, токени),
+        # "custom" — що інструмент повідомляє сам, поки працює (кроки всередині нього)
         async for mode, chunk in graph.astream(
             graph_input,
             context=context,
             config=_run_config(thread_id),
-            stream_mode=["messages", "updates"],
+            stream_mode=["messages", "updates", "custom"],
         ):
             if mode == "messages":
                 message, metadata = chunk
@@ -457,6 +470,12 @@ async def _stream_run(
                     and message.text
                 ):
                     yield ServerSentEvent(event="text", data={"delta": message.text})
+                continue
+
+            if mode == "custom":
+                if chunk.get("type") == STEP_EVENT:
+                    data = {"id": chunk["id"], "step": chunk["step"]}
+                    yield ServerSentEvent(event=STEP_EVENT, data=data)
                 continue
 
             if "__interrupt__" in chunk:  # граф зупинено: чекаємо на рішення людини

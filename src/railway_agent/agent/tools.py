@@ -15,7 +15,7 @@ content потрапляє до моделі (ToolMessage.content), artifact л�
 модель читає, щоб вирішити, коли і як його викликати, — це фактично частина промпта.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from typing import Any, Literal
@@ -41,6 +41,7 @@ from railway_agent.agent.pages import (
     CART_URL,
     PROFILE_URL,
     carriages_url,
+    day_month,
     home_url,
     search_url,
     tickets_url,
@@ -58,9 +59,11 @@ from railway_agent.agent.seats import (
     describe_alternatives,
     describe_compartments,
     free_types,
+    matching_seats,
     pick_compartment,
     pick_seat,
 )
+from railway_agent.agent.steps import STEP_EVENT, StepLog
 from railway_agent.backend_client import (
     BackendAuthError,
     BackendError,
@@ -197,7 +200,12 @@ def _normalize_train_number(value: str) -> str:
 
 
 async def _find_race(
-    ctx: AgentContext, train_number: str, start: Station, end: Station, departure_date: date
+    ctx: AgentContext,
+    train_number: str,
+    start: Station,
+    end: Station,
+    departure_date: date,
+    steps: StepLog | None = None,
 ) -> TrainRaceSearchResult | ToolOutput:
     """Рейс за номером поїзда серед результатів пошуку, або текст «такого немає».
 
@@ -211,6 +219,13 @@ async def _find_race(
     wanted = _normalize_train_number(train_number)
     race = next((r for r in races if ukrainian_train_number(r.train_route_id) == wanted), None)
     if race is not None:
+        if steps is not None:
+            departure = race.trip_starting_station_departure_time
+            steps.done(
+                "race",
+                f"{wanted}, {day_month(departure)} о {departure:%H:%M} · "
+                f"поїздів на маршруті: {len(races)}",
+            )
         return race
     available = ", ".join(ukrainian_train_number(r.train_route_id) for r in races)
     return ToolOutput(
@@ -427,12 +442,15 @@ async def run_reserve_seat(
     wish: SeatWish,
     count: int = 1,
     same_compartment: bool = False,
+    steps: StepLog | None = None,
 ) -> ToolOutput:
     """Тимчасова бронь місць -> короткий JSON + квитки для кошика сайту, або пояснення.
 
     Рейс і місця знаходить код (_find_race, pick_seat), модель передає лише побажання
-    й кількість: скільки разів бронювати, рахує код, а не LLM.
+    й кількість: скільки разів бронювати, рахує код, а не LLM. Рейс шукаємо один раз, а
+    вільні місця перечитуємо перед кожною бронню: їх могли щойно зайняти.
     """
+    steps = steps or StepLog()
     if count > 1 and wish.place is not None:
         return ToolOutput(
             "Нічого не заброньовано: конкретний номер місця (place) передають лише з count=1. "
@@ -446,21 +464,69 @@ async def run_reserve_seat(
     trip = _resolve_trip(ctx, from_station, to_station)
     if isinstance(trip, ToolOutput):
         return trip
+    grouped = same_compartment and count > 1
     async with ctx.cart.lock:  # паралельні броні — по черзі, див. Cart
+        problem = _no_room_for_group(ctx, count) if grouped else _cart_is_full(ctx)
+        if problem is not None:
+            return problem
+
+        steps.start("race", "Пошук рейсу", train_number)
+        try:
+            race = await _find_race(ctx, train_number, *trip, departure_date, steps)
+        except BackendError as error:
+            steps.fail("система бронювання не відповіла")
+            return ToolOutput(_backend_error_text(error, "вільні місця"))
+        if isinstance(race, ToolOutput):
+            steps.fail("такого поїзда на цю дату немає")
+            return race
+
+        booking = _Booking(race, *trip, count, steps, grouped)
         wishes = [wish] * count
-        if same_compartment and count > 1:
+        if grouped:
             # спершу код обирає купе, далі бронює саме ці місця тим самим шляхом, що й одне
-            group = await _plan_compartment(ctx, train_number, *trip, departure_date, wish, count)
+            group = await _plan_compartment(ctx, booking, wish)
             if isinstance(group, ToolOutput):
                 return group
             wishes = group
         reserved: list[ToolOutput] = []
         for seat_wish in wishes:
-            output = await _reserve(ctx, train_number, *trip, departure_date, seat_wish)
+            output = await _reserve(ctx, booking, seat_wish)
             if output.ui is None:  # не вдалося — далі не пробуємо, пояснення передаємо моделі
+                if reserved:
+                    steps.update("booking", f"лише {len(reserved)} з {count}", "failed")
                 return _combine(reserved, count, output)
             reserved.append(output)
         return _combine(reserved, count)
+
+
+@dataclass
+class _Booking:
+    """Бронь одного виклику: знайдений рейс, поїздка і вже заброньовані місця (для кроків)."""
+
+    race: TrainRaceSearchResult
+    start: Station
+    end: Station
+    count: int
+    steps: StepLog
+    grouped: bool
+    seats: list[tuple[int, int]] = field(default_factory=list)  # (вагон, місце)
+    carriages_loaded: bool = False
+
+    def describe_seats(self, wish: SeatWish) -> str:
+        """«вагон 3, місця 2, 4 · найдешевші» — місця й те, чому обрано саме їх."""
+        by_carriage: dict[int, list[int]] = {}
+        for carriage, place in self.seats:
+            by_carriage.setdefault(carriage, []).append(place)
+        text = "; ".join(
+            f"вагон {carriage}, {'місце' if len(places) == 1 else 'місця'} "
+            + ", ".join(map(str, places))
+            for carriage, places in by_carriage.items()
+        )
+        if self.grouped:
+            return f"{text} · в одному купе"
+        if wish.place is not None:  # місце назвав користувач, код нічого не обирав
+            return text
+        return f"{text} · {'найдешевше' if len(self.seats) == 1 else 'найдешевші'}"
 
 
 def _combine(
@@ -479,26 +545,41 @@ def _combine(
     return ToolOutput("\n".join(lines), ui=[output.ui for output in reserved])
 
 
-async def _reserve(
-    ctx: AgentContext,
-    train_number: str,
-    start: Station,
-    end: Station,
-    departure_date: date,
-    wish: SeatWish,
-) -> ToolOutput:
-    if len(ctx.cart.seats) >= MAX_CART_TICKETS:
-        return ToolOutput(
-            f"У кошику користувача вже {MAX_CART_TICKETS} квитки — це максимум. Нічого не "
-            "заброньовано. Запропонуй оформити їх або прибрати зайвий з кошика."
-        )
-    loaded = await _load_carriages(ctx, train_number, start, end, departure_date)
-    if isinstance(loaded, ToolOutput):
-        return loaded
-    race, full = loaded
+def _cart_is_full(ctx: AgentContext) -> ToolOutput | None:
+    if len(ctx.cart.seats) < MAX_CART_TICKETS:
+        return None
+    return ToolOutput(
+        f"У кошику користувача вже {MAX_CART_TICKETS} квитки — це максимум. Нічого не "
+        "заброньовано. Запропонуй оформити їх або прибрати зайвий з кошика."
+    )
+
+
+def _no_room_for_group(ctx: AgentContext, count: int) -> ToolOutput | None:
+    """Група не розбивається: якщо всі місця не влазять у кошик, нічого не бронюється."""
+    room = MAX_CART_TICKETS - len(ctx.cart.seats)
+    if room >= count:
+        return None
+    return ToolOutput(
+        f"Нічого не заброньовано: у кошику місце лише для {room} квитків "
+        f"(максимум {MAX_CART_TICKETS}), а треба {count} разом. Запропонуй оформити "
+        "квитки з кошика або прибрати зайві."
+    )
+
+
+async def _reserve(ctx: AgentContext, booking: _Booking, wish: SeatWish) -> ToolOutput:
+    """Свіжі вільні місця -> найкраще за побажанням -> бронь у .NET."""
+    if (problem := _cart_is_full(ctx)) is not None:
+        return problem
+    race, steps = booking.race, booking.steps
+    full = await _load_carriages(ctx, booking, wish)
+    if isinstance(full, ToolOutput):
+        return full
     carriages = full.carriage_statistics_list
     in_cart = _in_cart(ctx, race.train_race_id)
+    if not booking.seats:
+        steps.start("seat", "Вибір місця")
     if (wish.carriage_number, wish.place) in in_cart:
+        steps.fail("це місце вже в кошику")
         return ToolOutput(
             f"Місце {wish.place} у вагоні {wish.carriage_number} вже в кошику користувача. "
             "Запропонуй перейти до оформлення."
@@ -506,10 +587,12 @@ async def _reserve(
 
     question = _type_question(carriages, wish)
     if question is not None:
+        steps.fail("треба уточнити тип вагона")
         return question
 
     seat = pick_seat(carriages, wish, in_cart)
     if seat is None:
+        steps.fail("вільних місць за умовами немає")
         alternatives = describe_alternatives(carriages, wish)
         return ToolOutput(
             f"Нічого не заброньовано: вільного місця за умовами ({wish.describe()}) немає. "
@@ -518,22 +601,34 @@ async def _reserve(
         )
 
     number = seat.carriage.carriage_position_in_squad
+    if not booking.seats:
+        steps.done("seat", f"вагон {number}, місце {seat.place}")
+    progress = f"{len(booking.seats) + 1} з {booking.count}" if booking.count > 1 else ""
+    steps.start("booking", "Бронь", progress)
     try:
         reservation = await ctx.backend.reserve_ticket(
-            race.train_race_id, start.english, end.english, number, seat.place, ctx.token
+            race.train_race_id,
+            booking.start.english,
+            booking.end.english,
+            number,
+            seat.place,
+            ctx.token,
         )
     except BackendAuthError:
+        steps.fail("потрібно увійти ще раз")
         return ToolOutput(
             "Нічого не заброньовано: вхід користувача недійсний або прострочений. "
             "Попроси його увійти на сайті ще раз."
         )
     except BackendUnavailableError:
+        steps.fail("система не підтвердила бронь")
         return ToolOutput(
             f"Система бронювання не підтвердила бронь місця {seat.place} у вагоні {number}. "
             "Не стверджуй, що місце заброньовано, і не повторюй спробу сам: запропонуй "
             "спробувати за кілька хвилин."
         )
     except BackendError:
+        steps.fail("система відмовила, місце могли щойно зайняти")
         return ToolOutput(
             f"Нічого не заброньовано: система відмовила в броні місця {seat.place} у вагоні "
             f"{number}, найімовірніше його щойно зайняли. Запропонуй обрати інше."
@@ -541,27 +636,43 @@ async def _reserve(
 
     args = (full, seat.carriage, reservation, ctx.stations)
     card = reservation_card(*args)
+    compact = compact_reservation(*args)
     ctx.cart.seats.append(CartSeat(race.train_race_id, number, seat.place, card.ticket))
+    booking.seats.append((number, seat.place))
+    steps.done("seat", booking.describe_seats(wish))
+    if len(booking.seats) == booking.count:  # інакше крок триває: попереду ще місця
+        steps.done("booking", f"діє до {compact.reserved_until}")
     return ToolOutput(
-        text=compact_reservation(*args).to_llm_json(),
+        text=compact.to_llm_json(),
         ui={"type": "ticket_reserved", **card.model_dump(mode="json")},
     )
 
 
 async def _load_carriages(
-    ctx: AgentContext, train_number: str, start: Station, end: Station, departure_date: date
-) -> tuple[TrainRaceSearchResult, TrainRaceCarriages] | ToolOutput:
-    """Рейс за номером поїзда + свіжий склад з вільними місцями, або пояснення для моделі."""
+    ctx: AgentContext, booking: _Booking, wish: SeatWish
+) -> TrainRaceCarriages | ToolOutput:
+    """Свіжий склад рейсу з вільними місцями, або пояснення для моделі.
+
+    Крок показуємо лише для першого завантаження: далі це та сама перевірка перед бронню.
+    """
+    steps = booking.steps
+    is_first = not booking.carriages_loaded
+    if is_first:
+        steps.start("carriages", "Вагони й місця")
     try:
-        race = await _find_race(ctx, train_number, start, end, departure_date)
-        if isinstance(race, ToolOutput):
-            return race
         full = await ctx.backend.get_train_carriages(
-            race.train_race_id, start.english, end.english, ctx.token
+            booking.race.train_race_id, booking.start.english, booking.end.english, ctx.token
         )
     except BackendError as error:
+        steps.fail("система бронювання не відповіла")
         return ToolOutput(_backend_error_text(error, "вільні місця"))
-    return race, full
+    if is_first:
+        booking.carriages_loaded = True
+        in_cart = _in_cart(ctx, booking.race.train_race_id)
+        seats = matching_seats(full.carriage_statistics_list, wish, in_cart)
+        numbers = {seat.carriage.carriage_position_in_squad for seat in seats}
+        steps.done("carriages", f"підходить вагонів: {len(numbers)}, вільних місць: {len(seats)}")
+    return full
 
 
 def _in_cart(ctx: AgentContext, train_race_id: str) -> set[tuple[int, int]]:
@@ -582,42 +693,30 @@ def _type_question(carriages: list[Carriage], wish: SeatWish) -> ToolOutput | No
 
 
 async def _plan_compartment(
-    ctx: AgentContext,
-    train_number: str,
-    start: Station,
-    end: Station,
-    departure_date: date,
-    wish: SeatWish,
-    count: int,
+    ctx: AgentContext, booking: _Booking, wish: SeatWish
 ) -> list[SeatWish] | ToolOutput:
-    """count місць в одному купе -> побажання з точними вагоном і місцем, або пояснення.
+    """Кілька місць в одному купе -> побажання з точними вагоном і місцем, або пояснення.
 
-    Група не розбивається: якщо всі місця не влазять у кошик або такого купе немає,
-    нічого не бронюється.
+    Група не розбивається: якщо такого купе немає, нічого не бронюється.
     """
-    room = MAX_CART_TICKETS - len(ctx.cart.seats)
-    if room < count:
-        return ToolOutput(
-            f"Нічого не заброньовано: у кошику місце лише для {room} квитків "
-            f"(максимум {MAX_CART_TICKETS}), а треба {count} разом. Запропонуй оформити "
-            "квитки з кошика або прибрати зайві."
-        )
-    loaded = await _load_carriages(ctx, train_number, start, end, departure_date)
-    if isinstance(loaded, ToolOutput):
-        return loaded
-    race, full = loaded
+    full = await _load_carriages(ctx, booking, wish)
+    if isinstance(full, ToolOutput):
+        return full
     carriages = full.carriage_statistics_list
+    booking.steps.start("seat", "Вибір місця")
     question = _type_question(carriages, wish)
     if question is not None:
+        booking.steps.fail("треба уточнити тип вагона")
         return question
 
-    in_cart = _in_cart(ctx, race.train_race_id)
-    seats = pick_compartment(carriages, wish, in_cart, count)
+    in_cart = _in_cart(ctx, booking.race.train_race_id)
+    seats = pick_compartment(carriages, wish, in_cart, booking.count)
     if seats is None:
+        booking.steps.fail(f"немає купе, де вільно {booking.count} місць разом")
         best = describe_compartments(carriages, wish, in_cart)
         return ToolOutput(
-            f"Нічого не заброньовано: немає купе, де вільно {count} місць разом за умовами "
-            f"({wish.describe()}). "
+            f"Нічого не заброньовано: немає купе, де вільно {booking.count} місць разом за "
+            f"умовами ({wish.describe()}). "
             + (f"Найбільше вільних місць разом: {best}. " if best else "")
             + "Запропонуй варіанти (інші умови або місця в сусідніх купе), але НЕ бронюй "
             "без згоди користувача."
@@ -690,6 +789,11 @@ async def reserve_seat(
     ціна в гривнях і reserved_until — до котрої години діє бронь. Місце без такого JSON
     НЕ заброньоване; текст пояснює чому і що робити далі (частину могли забронювати).
     """
+    steps = StepLog(
+        lambda step: runtime.stream_writer(
+            {"type": STEP_EVENT, "id": runtime.tool_call_id, "step": step}
+        )
+    )
     wish = SeatWish(carriage_type, carriage_class, berth, carriage_number, place)
     output = await run_reserve_seat(
         runtime.context,
@@ -700,8 +804,12 @@ async def reserve_seat(
         wish,
         count,
         same_compartment,
+        steps,
     )
-    return output.text, output.ui
+    # Кроки — останніми: у збереженому чаті вони з'являться з того самого artifact'а
+    cards = output.ui if isinstance(output.ui, list) else [output.ui]
+    events = [event for event in (*cards, steps.artifact()) if event is not None]
+    return output.text, events or None
 
 
 class SeatRef(BaseModel):

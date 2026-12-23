@@ -33,6 +33,11 @@ _MONTHS_GENITIVE = [
 _RACE_ID = re.compile(r"^(?P<number>[A-Za-z0-9]+)_(?P<y>\d{4})_(?P<m>\d{2})_(?P<d>\d{2})$")
 
 
+def day_month(value: date) -> str:
+    """12 грудня"""
+    return f"{value.day} {_MONTHS_GENITIVE[value.month - 1]}"
+
+
 def _segment(value: str) -> str:
     return quote(value, safe="")
 

@@ -166,6 +166,8 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `thread` | `{thread_id}` | Завжди перша: id розмови. |
 | `tool_call` | `{id, tool, group, args}` | Модель вирішила викликати інструмент. |
 | `tool_result` | `{id, tool, status, preview}` | Інструмент завершився (`success` / `error`). |
+| `tool_step` | `{id, step: {key, title, detail, status}}` | Крок усередині інструмента (зараз `reserve_seat`): рейс → вагони → вибір місця → бронь. Ці кроки виконує код без участі моделі, тому в чаті вони показані під викликом інструмента, а не як окремі виклики. |
+| `tool_steps` | `{id, steps}` | Усі кроки виклику разом; з артефакту, тож видно й у збереженому чаті. |
 | `train_cards`, `train_schedule`, `train_carriages` | `{id, …}` | Дані для UI з артефакту інструмента. |
 | `ticket_reserved` | `{id, ticket, …}` | Місце заброньовано; `ticket` — у форматі кошика сайту. Кілька місць за один виклик — кілька подій з `id` виду `<tool_call_id>:<номер>`. |
 | `purchase_confirmation` | `{id, tickets, total}` | Граф зупинено: показати картку купівлі. |
@@ -388,7 +390,7 @@ The group (search / navigation / booking / info) colors the UI chip; the tool it
 ## API
 
 - `POST /chat` returns the full answer.
-- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `purchase_confirmation`, `purchase_result`, `navigate`, `text`, `done`, `error`.
+- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_step` (a step inside a tool, run by code without the model), `tool_steps`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `purchase_confirmation`, `purchase_result`, `navigate`, `text`, `done`, `error`.
 - `POST /chat/confirm` sends the decision from the purchase card (`confirm` / `cancel` with passenger names) and resumes the paused graph; the response is the same SSE stream.
 - `GET /trains/{train_race_id}/carriages?from=&to=` returns a fresh train composition in the `train_carriages` format, without the LLM: the refresh button on the chat card and the auto-refresh after a reservation use it.
 - `GET /chats`, `GET /chats/{id}/messages`, `PATCH /chats/{id}`, `DELETE /chats/{id}`: the signed-in user's saved chats (list, messages with cards, rename, delete).
