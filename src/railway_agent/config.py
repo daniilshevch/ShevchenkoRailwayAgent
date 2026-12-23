@@ -57,8 +57,20 @@ class Settings(BaseSettings):
     db_user: str = "agent"
     db_password: SecretStr | None = None
 
+    # Трейси в Langfuse (tracing.py). Без обох ключів нічого назовні не надсилається
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"  # регіон ЄС
+    langfuse_environment: str = "development"
+
     @field_validator(
-        "model_reasoning_effort", "jwt_secret_key", "db_host", "db_password", mode="before"
+        "model_reasoning_effort",
+        "jwt_secret_key",
+        "db_host",
+        "db_password",
+        "langfuse_public_key",
+        "langfuse_secret_key",
+        mode="before",
     )
     @classmethod
     def _empty_is_default(cls, value: object) -> object:

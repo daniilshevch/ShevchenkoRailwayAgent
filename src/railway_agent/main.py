@@ -25,6 +25,7 @@ from railway_agent.config import Settings, get_settings
 from railway_agent.db import ChatRepository
 from railway_agent.db.migrate import run_migrations
 from railway_agent.stations import StationResolver
+from railway_agent.tracing import Tracing
 
 logger = logging.getLogger("railway_agent.main")
 
@@ -54,6 +55,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.station_resolver = StationResolver.from_package_data()
     async with AsyncExitStack() as cleanup:
         cleanup.push_async_callback(app.state.backend_client.aclose)
+        # shutdown чекає на мережу, тому в окремому потоці
+        cleanup.push_async_callback(asyncio.to_thread, app.state.tracing.shutdown)
         if settings.history_enabled:
             await _connect_history(app, settings, cleanup)
         yield
@@ -92,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _configure_logging()
     app = FastAPI(title=settings.app_name, root_path=settings.root_path, lifespan=lifespan)
     app.state.settings = settings
+    app.state.tracing = Tracing(settings)
     # Пам'ять розмов (стан графа за thread_id). Анонімні розмови — лише в пам'яті процесу
     # (після перезапуску зникають, у базу не потрапляють). Розмови тих, хто увійшов, —
     # у Postgres, якщо він налаштований (lifespan замінить "user"); інакше теж у пам'яті.

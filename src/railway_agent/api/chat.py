@@ -57,10 +57,12 @@ from railway_agent.api.dependencies import (
     get_chat_repository,
     get_current_user_id,
     get_station_resolver,
+    get_tracing,
 )
 from railway_agent.backend_client import BackendClient
 from railway_agent.db import ChatRepository, make_title
 from railway_agent.stations import StationResolver
+from railway_agent.tracing import Tracing
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
@@ -78,6 +80,7 @@ Stations = Annotated[StationResolver, Depends(get_station_resolver)]
 Token = Annotated[str | None, Depends(get_bearer_token)]
 UserId = Annotated[int | None, Depends(get_current_user_id)]
 Chats = Annotated[ChatRepository | None, Depends(get_chat_repository)]
+Tracer = Annotated[Tracing, Depends(get_tracing)]
 
 
 class CartSeatIn(BaseModel):
@@ -354,11 +357,14 @@ async def chat(
     backend: Backend,
     stations: Stations,
     token: Token,
+    user_id: UserId,
+    tracing: Tracer,
 ) -> ChatResponse:
     """Надіслати агенту повідомлення й отримати його відповідь цілком."""
     context = _context(request, backend, stations, token)
+    config = _run_config(thread_id) | tracing.run_config("chat", thread_id, user_id is not None)
     try:
-        result = await graph.ainvoke(graph_input, context=context, config=_run_config(thread_id))
+        result = await graph.ainvoke(graph_input, context=context, config=config)
     except GraphRecursionError as error:
         logger.warning("Агент перевищив ліміт кроків: %s", error)
         raise HTTPException(500, RECURSION_ERROR_TEXT) from error
@@ -392,6 +398,8 @@ async def chat_stream(
     backend: Backend,
     stations: Stations,
     token: Token,
+    user_id: UserId,
+    tracing: Tracer,
 ) -> AsyncIterator[ServerSentEvent]:
     """Те саме, що /chat, але відповідь — потік SSE-подій:
 
@@ -420,7 +428,8 @@ async def chat_stream(
     # Першою подією, ще до моделі: навіть якщо далі буде збій, клієнт знає id розмови
     yield ServerSentEvent(event="thread", data={"thread_id": str(thread_id)})
     context = _context(request, backend, stations, token)
-    async for event in _stream_run(graph, graph_input, context, thread_id):
+    trace = tracing.run_config("chat", thread_id, user_id is not None)
+    async for event in _stream_run(graph, graph_input, context, thread_id, trace):
         yield event
 
 
@@ -432,6 +441,8 @@ async def confirm_purchase(
     backend: Backend,
     stations: Stations,
     token: Token,
+    user_id: UserId,
+    tracing: Tracer,
 ) -> AsyncIterator[ServerSentEvent]:
     """Рішення з картки купівлі: граф іде далі з місця зупинки. Події — як у /chat/stream.
 
@@ -442,12 +453,17 @@ async def confirm_purchase(
     waiting, purchase = decision
     context = _context(request, backend, stations, token, purchase)
     resume = Command(resume={waiting.id: request.action})
-    async for event in _stream_run(graph, resume, context, request.thread_id):
+    trace = tracing.run_config("confirm-purchase", request.thread_id, user_id is not None)
+    async for event in _stream_run(graph, resume, context, request.thread_id, trace):
         yield event
 
 
 async def _stream_run(
-    graph: CompiledStateGraph, graph_input: dict | Command, context: AgentContext, thread_id: UUID
+    graph: CompiledStateGraph,
+    graph_input: dict | Command,
+    context: AgentContext,
+    thread_id: UUID,
+    trace: dict[str, Any],
 ) -> AsyncIterator[ServerSentEvent]:
     """Один запуск графа -> події SSE (спільне для нового повідомлення і підтвердження)."""
     usage = TokenUsage()
@@ -459,7 +475,7 @@ async def _stream_run(
         async for mode, chunk in graph.astream(
             graph_input,
             context=context,
-            config=_run_config(thread_id),
+            config=_run_config(thread_id) | trace,
             stream_mode=["messages", "updates", "custom"],
         ):
             if mode == "messages":

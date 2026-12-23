@@ -69,6 +69,7 @@ AI-помічник для системи продажу залізничних 
 | LLM | `init_chat_model`: OpenAI (gpt-5.4-mini за замовчуванням), Google Gemini |
 | Інтеграція | async httpx-клієнт .NET API; JWT користувача перевіряється (PyJWT) і передається далі |
 | Дані | PostgreSQL: SQLAlchemy 2.0 (async) + Alembic для своїх таблиць, `AsyncPostgresSaver` для стану розмов |
+| Спостережуваність | Langfuse (трейси графа, моделі та інструментів) |
 | Розробка | uv, pytest + pytest-asyncio, ruff |
 | Запуск | Docker (multi-stage, uv), Docker Compose, nginx (`/agent/`) |
 
@@ -198,8 +199,16 @@ Swagger: `/docs`. За nginx сайту — `http://localhost:50994/agent/docs`.
 | `OPENAI_API_KEY` / `GOOGLE_API_KEY` | — | Ключ обраного провайдера. |
 | `AGENT_JWT_SECRET_KEY` | — | Ключ підпису JWT бекенду (compose передає `JWT_SECRET_KEY`). Без нього всі вважаються анонімами. |
 | `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE` | `RailwayCore` / `RailwayAPI` | Очікувані видавець і аудиторія токена. |
+| `AGENT_LANGFUSE_PUBLIC_KEY` / `AGENT_LANGFUSE_SECRET_KEY` | — | Ключі проєкту Langfuse (compose передає `LANGFUSE_*`). Без них трейсинг вимкнено. |
+| `AGENT_LANGFUSE_BASE_URL` / `AGENT_LANGFUSE_ENVIRONMENT` | `https://cloud.langfuse.com` / `development` | Регіон Langfuse і мітка середовища в трейсах. |
 | `AGENT_DB_HOST` | — | Postgres для історії чатів (`agent-db` у compose). Без нього розмови живуть лише в пам'яті процесу. |
 | `AGENT_DB_PORT` / `AGENT_DB_NAME` / `AGENT_DB_USER` / `AGENT_DB_PASSWORD` | `5432` / `railway_agent` / `agent` / — | Решта підключення до Postgres. |
+
+### Трейси в Langfuse
+
+Кожна відповідь — окремий трейс: виклики моделі (промпт, токени, час) та інструменти з їхніми аргументами й результатами. Трейси однієї розмови об'єднує session.
+
+Перед відправкою дані маскуються (`tracing.py`): пошта, телефони, номери карток, токени. JWT та імена пасажирів із картки купівлі в трейси не потрапляють узагалі, як і дані карток (`artifact`), id користувача та id броні. Пропозицію купівлі (поїзд, вагон, місце, ціна) у трейсі видно: на ній граф зупиняється. Решта тексту, який користувач пише в чат, надсилається як є.
 
 ### Перевірені моделі
 
@@ -259,6 +268,7 @@ src/railway_agent/
 ├── main.py              # FastAPI-застосунок, lifespan, логування (≈ Program.cs)
 ├── config.py            # налаштування зі змінних AGENT_*
 ├── auth.py              # id користувача з JWT бекенду
+├── tracing.py           # трейси в Langfuse і маскування особистих даних
 ├── llm.py               # єдине місце, де створюється модель
 ├── agent/
 │   ├── graph.py         # граф LangGraph, вікно історії, логування токенів
@@ -287,7 +297,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 
 - Анонімні розмови живуть у пам'яті процесу: зникають після перезапуску, а давні не видаляються автоматично.
 - `station_names.json` — ручна копія словника з бекенду.
-- Агент лише тимчасово бронює місце; скасування броні, купівля й повернення квитків — на сайті.
+- Агент бронює місця й купує квитки після підтвердження людиною; скасування броні й повернення квитків — на сайті.
 - Кілька місць бронюються окремими запитами до бекенду, а не однією транзакцією: якщо місце займуть між запитами, буде заброньовано частину, і агент так і скаже.
 - Коли провайдер обмежує запити (429), користувач бачить загальне повідомлення про помилку.
 
@@ -298,7 +308,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 - [x] Інструменти навігації (пошук, вагони поїзда, кошик, мої квитки, профіль) і поточна сторінка в контексті агента.
 - [x] Історія чатів у Postgres для тих, хто увійшов: список, відкриття з картками, перейменування, видалення.
 - [ ] Автоочищення давніх анонімних розмов у пам'яті.
-- [ ] Спостережуваність (трейси в Langfuse).
+- [x] Спостережуваність (трейси в Langfuse) з маскуванням особистих даних.
 - [x] Тимчасова резервація місця з чату: квиток потрапляє в кошик сайту.
 - [x] Купівля квитка з підтвердженням людиною (LangGraph `interrupt`).
 - [ ] Відповіді про правила і FAQ через RAG (повернення, багаж, знижки).
@@ -400,7 +410,9 @@ Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train
 
 ## Configuration
 
-Environment variables with the `AGENT_` prefix: `AGENT_MODEL` (default `openai:gpt-5.4-mini`), `AGENT_MODEL_REASONING_EFFORT`, `AGENT_MODEL_TIMEOUT_SECONDS`, `AGENT_MODEL_MAX_RETRIES`, `AGENT_BACKEND_BASE_URL`, `AGENT_BACKEND_TIMEOUT_SECONDS`, `AGENT_ROOT_PATH`, `AGENT_DEBUG_ENDPOINTS`, `AGENT_JWT_SECRET_KEY` / `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE`, `AGENT_DB_HOST` / `AGENT_DB_PORT` / `AGENT_DB_NAME` / `AGENT_DB_USER` / `AGENT_DB_PASSWORD`, plus the provider key (`OPENAI_API_KEY` or `GOOGLE_API_KEY`).
+Environment variables with the `AGENT_` prefix: `AGENT_MODEL` (default `openai:gpt-5.4-mini`), `AGENT_MODEL_REASONING_EFFORT`, `AGENT_MODEL_TIMEOUT_SECONDS`, `AGENT_MODEL_MAX_RETRIES`, `AGENT_BACKEND_BASE_URL`, `AGENT_BACKEND_TIMEOUT_SECONDS`, `AGENT_ROOT_PATH`, `AGENT_DEBUG_ENDPOINTS`, `AGENT_JWT_SECRET_KEY` / `AGENT_JWT_ISSUER` / `AGENT_JWT_AUDIENCE`, `AGENT_DB_HOST` / `AGENT_DB_PORT` / `AGENT_DB_NAME` / `AGENT_DB_USER` / `AGENT_DB_PASSWORD`, `AGENT_LANGFUSE_PUBLIC_KEY` / `AGENT_LANGFUSE_SECRET_KEY` / `AGENT_LANGFUSE_BASE_URL` / `AGENT_LANGFUSE_ENVIRONMENT`, plus the provider key (`OPENAI_API_KEY` or `GOOGLE_API_KEY`).
+
+With Langfuse keys set, every answer is traced: model calls, tokens, tool arguments and results, grouped by conversation. Emails, phone numbers, card numbers and tokens are masked before export; JWTs, user ids, reservation ids and the passenger names entered in the purchase card are never included. Any other text the user types into the chat is sent as is. Without keys, tracing is off.
 
 Models tried on the same dialog scenarios:
 
@@ -422,11 +434,11 @@ uv run pytest && uv run ruff check .                        # no network needed
 
 - Anonymous conversations live in process memory: they are lost on restart, and old ones are not cleaned up automatically.
 - The station dictionary is a manual copy of the backend one.
-- The agent only reserves a seat temporarily; cancelling a reservation, buying and returning tickets happen on the site.
+- The agent reserves seats and buys tickets once the user confirms; cancelling a reservation and returning tickets happen on the site.
 - Several seats are reserved with separate backend requests, not one transaction: if a seat is taken in between, only part is reserved, and the agent says so.
 - When the LLM provider rate-limits, the user sees a generic error message.
 
-**Next steps:** a clear rate-limit message, evals, Langfuse tracing, and RAG over the rules and FAQ.
+**Next steps:** a clear rate-limit message, evals, and RAG over the rules and FAQ.
 
 ## Author
 
