@@ -29,7 +29,8 @@ def test_train_fields(compact) -> None:
     train = json.loads(compact.to_llm_json())["trains"][1]
     assert train["train_race_id"] == "8SH_2026_02_02"
     assert train["train_number"] == "8Ш"  # українською, як пише користувач
-    assert train["route"] == "Чернівці → Ізмаїл"
+    # станції користувача — посередині: без них модель вважала, що поїзд їх оминає
+    assert train["route"] == "Чернівці → Львів → Одеса-Головна → Ізмаїл"
     assert (train["departure"], train["arrival"]) == ("2026-02-02 23:39", "2026-02-03 06:21")
     assert train["duration"] == "6 год 42 хв"
     assert train["on_sale"] is True

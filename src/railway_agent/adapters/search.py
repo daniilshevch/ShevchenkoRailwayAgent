@@ -16,6 +16,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
+from railway_agent.adapters.stops import StationCheck
 from railway_agent.backend_client import CarriageTypeStatistics, TrainRaceSearchResult
 from railway_agent.stations import StationResolver
 
@@ -63,11 +64,12 @@ class CompactTrain(BaseModel):
     train_number: str  # українською: "8Ш" (див. ukrainian_train_number)
     name: str | None = None
     train_class: str | None = None
-    route: str  # повний маршрут поїзда: "Рахів → Ізмаїл"
+    route: str  # "Рахів → Львів → Одеса-Головна → Ізмаїл" (див. _route_through_trip)
     departure: str  # "2026-02-02 23:39" — відправлення зі станції пасажира
     arrival: str
     duration: str  # "6 год 42 хв"
     average_speed_kmh: int
+    check: StationCheck | None = None  # зупинка на станції, про яку питали
     # is_cheapest / is_fastest з бекенду свідомо НЕ передаємо: там баг (рейс без вагонів
     # позначається найдешевшим і найшвидшим), а модель цим прапорцям повірила б.
     # Порівняти ціни й тривалість модель може сама. Повернути після виправлення в .NET.
@@ -82,6 +84,8 @@ class CompactSearchResult(BaseModel):
     from_station: str = Field(serialization_alias="from")
     to_station: str = Field(serialization_alias="to")
     date: date
+    # Питали про станцію: trains — лише поїзди, що там зупиняються, решта — номерами тут
+    trains_not_stopping: list[str] | None = None
     trains: list[CompactTrain]
 
     def to_llm_json(self) -> str:
@@ -137,21 +141,36 @@ def _seat_type(name: str, stats: CarriageTypeStatistics) -> SeatType:
     )
 
 
-def compact_train(race: TrainRaceSearchResult, stations: StationResolver) -> CompactTrain:
+def _route_through_trip(race: TrainRaceSearchResult, stations: StationResolver) -> str:
+    """Маршрут поїзда разом зі станціями користувача: «Ізмаїл → Одеса-Головна → Львів → Чернівці».
+
+    Лише з кінцевими («Ізмаїл → Чернівці») модель вирішувала, що поїзд не йде до Львова,
+    і відраджувала від нього. Пояснення в промпті допомагало не завжди, а так це видно з даних.
+    """
+    titles = [
+        race.full_route_starting_station_title,
+        race.trip_starting_station_title,
+        race.trip_ending_station_title,
+        race.full_route_ending_station_title,
+    ]
+    return " → ".join(stations.to_ukrainian(title) for title in dict.fromkeys(titles))
+
+
+def compact_train(
+    race: TrainRaceSearchResult, stations: StationResolver, check: StationCheck | None = None
+) -> CompactTrain:
     groups = race.grouped_carriage_statistics_list
     return CompactTrain(
         train_race_id=race.train_race_id,
         train_number=ukrainian_train_number(race.train_route_id),
         name=race.train_route_branded_name,
         train_class=race.train_route_class,
-        route=(
-            f"{stations.to_ukrainian(race.full_route_starting_station_title)} → "
-            f"{stations.to_ukrainian(race.full_route_ending_station_title)}"
-        ),
+        route=_route_through_trip(race, stations),
         departure=_format_dt(race.trip_starting_station_departure_time),
         arrival=_format_dt(race.trip_ending_station_arrival_time),
         duration=_format_duration(race.total_trip_duration),
         average_speed_kmh=round(race.average_speed_on_trip),
+        check=check,
         on_sale=bool(groups),
         seats=[_seat_type(name, s) for name, s in groups.items()] if groups else None,
     )
@@ -266,11 +285,18 @@ def compact_search(
     to_title: str,
     departure_date: date,
     stations: StationResolver,
+    checks: dict[str, StationCheck] | None = None,
+    not_stopping: list[str] | None = None,
 ) -> CompactSearchResult:
-    """from_title / to_title — англійські назви, з якими робився запит до API."""
+    """from_title / to_title — англійські назви, з якими робився запит до API.
+
+    checks — {train_race_id: зупинка на станції, про яку питали}, not_stopping — номери решти.
+    """
+    checks = checks or {}
     return CompactSearchResult(
         from_station=stations.to_ukrainian(from_title),
         to_station=stations.to_ukrainian(to_title),
         date=departure_date,
-        trains=[compact_train(race, stations) for race in races],
+        trains_not_stopping=not_stopping,
+        trains=[compact_train(race, stations, checks.get(race.train_race_id)) for race in races],
     )
