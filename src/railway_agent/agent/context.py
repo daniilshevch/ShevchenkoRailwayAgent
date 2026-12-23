@@ -8,6 +8,8 @@
 import asyncio
 from dataclasses import dataclass, field
 
+from railway_agent.adapters.reservation import CartTicket
+from railway_agent.agent.purchase import PurchaseDecision
 from railway_agent.backend_client import BackendClient
 from railway_agent.stations import StationResolver
 
@@ -19,6 +21,8 @@ class CartSeat:
     train_race_id: str
     carriage: int
     place: int
+    # Дані броні, потрібні для купівлі; None — місце лише обрано на сайті, ще не заброньовано
+    ticket: CartTicket | None = None
 
 
 @dataclass
@@ -43,3 +47,6 @@ class AgentContext:
     cart: Cart = field(default_factory=Cart)
     # Що користувач бачить зараз — опис з agent/pages.describe_page (не сирий шлях з браузера)
     page: str | None = None
+    # Рішення щодо покупки (лише в запиті з картки підтвердження). Імена пасажирів є тільки тут:
+    # контекст, на відміну від стану графа, не зберігається
+    decision: PurchaseDecision | None = None

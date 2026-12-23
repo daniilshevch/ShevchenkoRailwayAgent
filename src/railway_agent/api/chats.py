@@ -20,6 +20,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import BaseModel, Field
 
 from railway_agent.agent import tool_group
+from railway_agent.agent.purchase import CONFIRMATION_EVENT, pending_proposals, proposal_of
 from railway_agent.api.chat import _ui_events
 from railway_agent.api.dependencies import get_chat_repository, get_current_user_id
 from railway_agent.db import Chat, ChatRepository
@@ -73,8 +74,9 @@ class HistoryStep(BaseModel):
     tool: str
     group: str
     args: dict
-    # stopped — відповідь перервали до результату інструмента
-    status: Literal["success", "error", "stopped"]
+    # stopped — відповідь перервали до результату інструмента;
+    # waiting — покупка чекає на підтвердження в картці
+    status: Literal["success", "error", "stopped", "waiting"]
 
 
 class HistoryEvent(BaseModel):
@@ -130,6 +132,21 @@ def history_messages(messages: list[BaseMessage]) -> list[HistoryMessage]:
     return result
 
 
+def _add_pending_confirmations(messages: list[HistoryMessage], pending_writes: list) -> None:
+    """Граф зупинено на підтвердженні: після перезавантаження сторінки картка має бути жива."""
+    interrupts = [i for _, channel, value in pending_writes if channel == "__interrupt__"
+                  for i in value]  # fmt: skip
+    if not messages:
+        return
+    for call_id, item in pending_proposals(interrupts).items():
+        for step in messages[-1].steps:
+            if step.id == call_id:
+                step.status = "waiting"
+        messages[-1].events.append(
+            HistoryEvent(event=CONFIRMATION_EVENT, data=proposal_of(item).model_dump(mode="json"))
+        )
+
+
 @router.get("")
 async def list_chats(user_id: UserId, chats: Chats) -> list[ChatSummary]:
     """Чати користувача, від останнього активного."""
@@ -146,7 +163,9 @@ async def chat_messages(
     saved = await checkpointer.aget_tuple({"configurable": {"thread_id": str(chat_id)}})
     if saved is None:  # чат створено, а відповідь ще не почалась
         return []
-    return history_messages(saved.checkpoint["channel_values"].get("messages", []))
+    messages = history_messages(saved.checkpoint["channel_values"].get("messages", []))
+    _add_pending_confirmations(messages, saved.pending_writes or [])
+    return messages
 
 
 @router.patch("/{chat_id}")

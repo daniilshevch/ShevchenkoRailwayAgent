@@ -11,14 +11,17 @@
 /chat зручний для Swagger і тестів: відповідь, кроки агента (інструменти) і токени.
 /chat/stream — для фронтенду: текст з'являється по мірі генерації, а виклики
 інструментів видно одразу ("шукаю поїзди..."), ще до відповіді моделі.
+
+Купівля квитків зупиняє відповідь подією purchase_confirmation. Рішення з картки надсилають
+на POST /chat/confirm, і той самий потік подій триває з місця зупинки.
 """
 
 import logging
-from collections.abc import AsyncIterator
-from typing import Annotated
+from collections.abc import AsyncIterator, Iterator
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langchain_core.messages import (
     AIMessage,
@@ -29,11 +32,22 @@ from langchain_core.messages import (
 )
 from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
-from pydantic import BaseModel, Field
+from langgraph.types import Command, Interrupt
+from pydantic import BaseModel, Field, ValidationError
 
+from railway_agent.adapters.reservation import CartTicket
 from railway_agent.agent import RECURSION_LIMIT, AgentContext, Cart, CartSeat, tool_group
 from railway_agent.agent.graph import AGENT_NODE
 from railway_agent.agent.pages import describe_page
+from railway_agent.agent.purchase import (
+    CONFIRMATION_EVENT,
+    Passenger,
+    PurchaseDecision,
+    PurchaseProposal,
+    close_unanswered_calls,
+    pending_proposals,
+    proposal_of,
+)
 from railway_agent.api.dependencies import (
     get_agent_graph,
     get_backend_client,
@@ -65,11 +79,23 @@ Chats = Annotated[ChatRepository | None, Depends(get_chat_repository)]
 
 
 class CartSeatIn(BaseModel):
-    """Місце з кошика сайту: лише те, що потрібно для перевірки ліміту й дублікатів."""
+    """Місце з кошика сайту: для ліміту й дублікатів, а заброньоване — ще й для купівлі."""
 
     train_race_id: str = Field(max_length=100)
     carriage: int
     place: int
+    # Квиток у форматі кошика (CartTicket), якщо місце вже заброньовано. Без суворої схеми:
+    # через дивний запис у кошику не має падати звичайне питання про розклад
+    ticket: dict[str, Any] | None = None
+
+    def to_seat(self) -> CartSeat:
+        ticket = None
+        if self.ticket is not None:
+            try:
+                ticket = CartTicket.model_validate(self.ticket)
+            except ValidationError as error:
+                logger.warning("Квиток з кошика не розібрано: %d помилок", error.error_count())
+        return CartSeat(self.train_race_id, self.carriage, self.place, ticket)
 
 
 class ChatRequest(BaseModel):
@@ -78,7 +104,8 @@ class ChatRequest(BaseModel):
     # UUID, а не довільний рядок: id генерує сервер, вгадати чужий практично неможливо
     thread_id: UUID | None = None
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
-    # Кошик живе в браузері, тому його стан надсилає фронтенд. Моделі він не показується
+    # Кошик живе в браузері, тому його стан надсилає фронтенд. Модель бачить лише короткий
+    # опис (поїзд, вагон, місце, ціна), без ідентифікаторів броні
     cart: list[CartSeatIn] = Field(default=[], max_length=20)
     # Шлях сторінки, яку зараз бачить користувач («/21SH_2026_12_12/Odesa-Holovna/Lviv/carriages»).
     # Моделі йде не він, а опис з describe_page: лише відомі сторінки, без довільного тексту
@@ -87,6 +114,25 @@ class ChatRequest(BaseModel):
     model_config = {
         "json_schema_extra": {"examples": [{"message": "Поїзди Львів - Одеса 2 лютого 2026?"}]}
     }
+
+
+class PassengerIn(BaseModel):
+    ticket_id: int
+    name: str = Field(min_length=1, max_length=100)
+    surname: str = Field(min_length=1, max_length=100)
+
+    model_config = {"str_strip_whitespace": True}
+
+
+class ConfirmRequest(BaseModel):
+    """Рішення з картки купівлі. Імена пасажирів не зберігаються і моделі не надсилаються."""
+
+    thread_id: UUID
+    confirmation_id: str = Field(max_length=200)  # id події purchase_confirmation
+    action: Literal["confirm", "cancel"]
+    passengers: list[PassengerIn] = Field(default=[], max_length=20)
+    cart: list[CartSeatIn] = Field(default=[], max_length=20)
+    page: str | None = Field(default=None, max_length=300)
 
 
 class ToolStep(BaseModel):
@@ -130,6 +176,8 @@ class ChatResponse(BaseModel):
     answer: str
     steps: list[ToolStep]  # кроки лише цієї відповіді
     usage: TokenUsage
+    # Агент просить підтвердити покупку; відповідь — через POST /chat/confirm
+    confirmation: PurchaseProposal | None = None
 
 
 async def resolve_thread(request: ChatRequest, user_id: UserId, chats: Chats) -> UUID:
@@ -153,24 +201,87 @@ async def resolve_thread(request: ChatRequest, user_id: UserId, chats: Chats) ->
 ThreadId = Annotated[UUID, Depends(resolve_thread)]
 
 
-def _prepare(
-    thread_id: UUID,
-    request: ChatRequest,
+def _run_config(thread_id: UUID) -> dict:
+    return {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": str(thread_id)}}
+
+
+def _context(
+    request: ChatRequest | ConfirmRequest,
     backend: BackendClient,
     stations: StationResolver,
     token: str | None,
-) -> tuple[dict, AgentContext, dict]:
-    """Вхід графа, контекст запиту і конфіг запуску — спільне для обох ендпоінтів.
+    decision: PurchaseDecision | None = None,
+) -> AgentContext:
+    """JWT та імена пасажирів ідуть у context (на один запит), а не в стан: у збереженій
+    історії їх немає."""
+    return AgentContext(
+        backend=backend,
+        stations=stations,
+        token=token,
+        cart=Cart([seat.to_seat() for seat in request.cart]),
+        page=describe_page(request.page, stations),
+        decision=decision,
+    )
 
-    Вхід — лише нове повідомлення: checkpointer сам підставить попередній стан розмови.
-    JWT іде в context (на один запит), а не в стан: у збереженій історії токенів немає.
+
+async def message_input(request: ChatRequest, thread_id: ThreadId, graph: Graph) -> dict:
+    """Вхід графа — лише нове повідомлення: попередній стан підставить checkpointer.
+
+    Якщо граф чекав на підтвердження покупки, нове повідомлення її скасовує.
     """
-    graph_input = {"messages": [HumanMessage(request.message)]}
-    cart = Cart([CartSeat(seat.train_race_id, seat.carriage, seat.place) for seat in request.cart])
-    page = describe_page(request.page, stations)
-    context = AgentContext(backend=backend, stations=stations, token=token, cart=cart, page=page)
-    config = {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": str(thread_id)}}
-    return graph_input, context, config
+    state = await graph.aget_state(_run_config(thread_id))
+    closed = close_unanswered_calls(
+        state.values.get("messages", []), pending_proposals(state.interrupts)
+    )
+    return {"messages": [*closed, HumanMessage(request.message)]}
+
+
+MessageInput = Annotated[dict, Depends(message_input)]
+
+
+def _single_decision(request: ConfirmRequest, http_request: Request) -> Iterator[None]:
+    """Одна покупка — одне рішення: подвійне натискання чи друга вкладка отримають 409.
+
+    Множина в пам'яті процесу: агент працює одним процесом. Між процесами від подвійної
+    купівлі захищає сам .NET API (бронь уже не в статусі Booking_In_Progress).
+    """
+    active: set[str] = http_request.app.state.active_decisions
+    if request.confirmation_id in active:
+        raise HTTPException(409, "Це підтвердження вже обробляється")
+    active.add(request.confirmation_id)
+    try:
+        yield
+    finally:
+        active.discard(request.confirmation_id)
+
+
+async def resolve_decision(
+    request: ConfirmRequest,
+    graph: Graph,
+    user_id: UserId,
+    chats: Chats,
+    _: Annotated[None, Depends(_single_decision)],
+) -> tuple[Interrupt, PurchaseDecision]:
+    """Рішення людини разом із пропозицією зі стану графа. Усі відмови — ще до SSE-потоку."""
+    if user_id is None:
+        raise HTTPException(401, "Увійдіть, щоб купувати квитки")
+    if chats is not None:
+        if await chats.get_owned(request.thread_id, user_id) is None:
+            raise HTTPException(404, "Чат не знайдено")
+        await chats.touch(request.thread_id)
+    state = await graph.aget_state(_run_config(request.thread_id))
+    waiting = pending_proposals(state.interrupts).get(request.confirmation_id)
+    if waiting is None:
+        raise HTTPException(409, "Ця покупка вже не чекає на підтвердження")
+    proposal = proposal_of(waiting)
+    confirmed = request.action == "confirm"
+    passengers = {p.ticket_id: Passenger(p.name, p.surname) for p in request.passengers}
+    if confirmed and any(t.ticket_id not in passengers for t in proposal.tickets):
+        raise HTTPException(422, "Вкажіть ім'я та прізвище для кожного квитка")
+    return waiting, PurchaseDecision(proposal, confirmed, passengers)
+
+
+Decision = Annotated[tuple[Interrupt, PurchaseDecision], Depends(resolve_decision)]
 
 
 def _current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
@@ -228,15 +339,16 @@ def _collect_steps(new_messages: list[BaseMessage]) -> list[ToolStep]:
 async def chat(
     request: ChatRequest,
     thread_id: ThreadId,
+    graph_input: MessageInput,
     graph: Graph,
     backend: Backend,
     stations: Stations,
     token: Token,
 ) -> ChatResponse:
     """Надіслати агенту повідомлення й отримати його відповідь цілком."""
-    graph_input, context, config = _prepare(thread_id, request, backend, stations, token)
+    context = _context(request, backend, stations, token)
     try:
-        result = await graph.ainvoke(graph_input, context=context, config=config)
+        result = await graph.ainvoke(graph_input, context=context, config=_run_config(thread_id))
     except GraphRecursionError as error:
         logger.warning("Агент перевищив ліміт кроків: %s", error)
         raise HTTPException(500, RECURSION_ERROR_TEXT) from error
@@ -251,11 +363,13 @@ async def chat(
         if isinstance(message, AIMessage):
             usage.add(message)
     usage.log(thread_id)
+    waiting = pending_proposals(result.get("__interrupt__", ()))
     return ChatResponse(
         thread_id=thread_id,
         answer=str(result["messages"][-1].content),
         steps=_collect_steps(new_messages),
         usage=usage,
+        confirmation=proposal_of(next(iter(waiting.values()))) if waiting else None,
     )
 
 
@@ -263,6 +377,7 @@ async def chat(
 async def chat_stream(
     request: ChatRequest,
     thread_id: ThreadId,
+    graph_input: MessageInput,
     graph: Graph,
     backend: Backend,
     stations: Stations,
@@ -278,6 +393,10 @@ async def chat_stream(
     - `ticket_reserved` {id, ticket, ...} — місце заброньовано, квиток треба додати в кошик
       (кілька місць за один виклик — кілька подій з id виду `<tool_call_id>:<номер>`);
     - `navigate`    {id, url, label, requires_login} — відкрити сторінку сайту (адресу будує код);
+    - `purchase_confirmation` {id, tickets, total} — граф зупинено: показати картку купівлі,
+      рішення надіслати на POST /chat/confirm;
+    - `purchase_result` {id, status, tickets, total} — підсумок для тієї самої картки:
+      purchased / cancelled / failed / unknown;
     - `text`        {delta} — черговий шматок тексту відповіді;
     - `done`        {usage} — відповідь завершено;
     - `error`       {message} — збій посеред відповіді (HTTP-статус уже 200, тому подією).
@@ -285,15 +404,48 @@ async def chat_stream(
     Помилки валідації, недійсний токен, чужий чат і відсутність LLM повертаються звичайними
     422 / 401 / 404 / 503, бо перевіряються ДО початку потоку.
     """
-    graph_input, context, config = _prepare(thread_id, request, backend, stations, token)
     # Першою подією, ще до моделі: навіть якщо далі буде збій, клієнт знає id розмови
     yield ServerSentEvent(event="thread", data={"thread_id": str(thread_id)})
+    context = _context(request, backend, stations, token)
+    async for event in _stream_run(graph, graph_input, context, thread_id):
+        yield event
+
+
+@router.post("/chat/confirm", response_class=EventSourceResponse)
+async def confirm_purchase(
+    request: ConfirmRequest,
+    decision: Decision,
+    graph: Graph,
+    backend: Backend,
+    stations: Stations,
+    token: Token,
+) -> AsyncIterator[ServerSentEvent]:
+    """Рішення з картки купівлі: граф іде далі з місця зупинки. Події — як у /chat/stream.
+
+    Купуються рівно ті квитки, що були в картці (пропозиція береться зі стану графа).
+    401 — не увійшов, 404 — чужий чат, 409 — покупка вже не чекає або обробляється,
+    422 — бракує імен пасажирів.
+    """
+    waiting, purchase = decision
+    context = _context(request, backend, stations, token, purchase)
+    resume = Command(resume={waiting.id: request.action})
+    async for event in _stream_run(graph, resume, context, request.thread_id):
+        yield event
+
+
+async def _stream_run(
+    graph: CompiledStateGraph, graph_input: dict | Command, context: AgentContext, thread_id: UUID
+) -> AsyncIterator[ServerSentEvent]:
+    """Один запуск графа -> події SSE (спільне для нового повідомлення і підтвердження)."""
     usage = TokenUsage()
     try:
         # Два режими одночасно: "messages" — токени моделі по мірі генерації,
         # "updates" — завершені кроки вузлів (повні tool_calls, результати, токени)
         async for mode, chunk in graph.astream(
-            graph_input, context=context, config=config, stream_mode=["messages", "updates"]
+            graph_input,
+            context=context,
+            config=_run_config(thread_id),
+            stream_mode=["messages", "updates"],
         ):
             if mode == "messages":
                 message, metadata = chunk
@@ -305,6 +457,12 @@ async def chat_stream(
                     and message.text
                 ):
                     yield ServerSentEvent(event="text", data={"delta": message.text})
+                continue
+
+            if "__interrupt__" in chunk:  # граф зупинено: чекаємо на рішення людини
+                for item in pending_proposals(chunk["__interrupt__"]).values():
+                    payload = proposal_of(item).model_dump(mode="json")
+                    yield ServerSentEvent(event=CONFIRMATION_EVENT, data=payload)
                 continue
 
             for update in chunk.values():  # {назва вузла: що він повернув}

@@ -41,6 +41,7 @@ AI-помічник для системи продажу залізничних 
 - **Розклад поїзда**: усі зупинки з прибуттям, відправленням, стоянкою і кілометражем; ділянка пасажира виділена.
 - **Склад поїзда**: вагони з типом, класом, ціною, зручностями й вільними місцями (зокрема нижніми); у картці — мініатюрна схема місць і перехід на сторінку вагонів сайту.
 - **Тимчасова бронь місця** на прохання користувача: за типом, класом, полицею або конкретним місцем. Квиток одразу з'являється в кошику сайту з таймером.
+- **Купівля з підтвердженням людини**: агент готує покупку й зупиняється. У картці користувач перевіряє квитки, вводить імена пасажирів і підтверджує. Слово «так» у чаті нічого не купує.
 - **Навігація по сайту**: «відкрий вагони 21Ш», «перейди в кошик» — сайт сам переходить на сторінку. Агент знає, яку сторінку зараз бачить користувач, тож розуміє «цей поїзд».
 - **Пам'ять розмови**: на уточнення («а який найдешевший у купе?») агент відповідає з попередніх результатів, без повторного пошуку.
 - **Історія чатів**: у кого є акаунт, розмови зберігаються в Postgres. Їх можна відкрити з картками, перейменувати чи видалити. Анонімний чат тимчасовий, про що попереджає смужка вгорі панелі.
@@ -95,7 +96,8 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 ```
 
 - **Вузол `agent`** надсилає моделі системний промпт і останню історію (з прив'язаними схемами інструментів).
-- **Вузол `tools`** (`ToolNode`) виконує всі запитані виклики, кілька — паралельно.
+- **Вузол `tools`** (`ToolNode`) виконує запитані виклики: кожен — окрема задача (`Send`), кілька йдуть паралельно.
+- **Купівля зупиняє граф** (`interrupt`): стан чекає в checkpointer'і, поки `POST /chat/confirm` не продовжить його через `Command(resume=…)`. Для тих, хто увійшов, пауза переживає перезапуск сервісу.
 - **`RECURSION_LIMIT = 12`** обмежує кількість кроків на запит (захист від зациклення і зайвих витрат).
 
 ### Ключові рішення
@@ -109,6 +111,10 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | **Очікувані збої стають текстом для моделі** (невідома станція, немає поїздів, бекенд недоступний) з підказкою, що робити далі. | Модель пояснює проблему або перепитує, а не падає й не вигадує дані. |
 | **Залежності запиту** (`AgentContext`: клієнт бекенду, резолвер станцій, JWT) передаються через `context` LangGraph, а не в стані. | Модель не бачить і не змінює токен; агент діє рівно з правами користувача. |
 | **Тимчасова бронь — без підтвердження людиною.** Вона безкоштовна, спливає сама й скасовується з кошика. | Підтвердження потрібне там, де дія незворотна, тобто для купівлі. |
+| **Купівля — лише кнопкою в картці.** Куплено буде рівно ті квитки, що були показані: пропозиція береться зі стану графа, а не з браузера. | Модель пропонує, людина вирішує, код виконує. |
+| **Імена пасажирів ідуть повз модель**: з картки в контекст одного запиту і одразу в .NET API. | Їх немає ні в LLM-провайдера, ні в базі агента (перевіряє тест). |
+| **Кожен виклик інструмента — окрема задача графа.** Після `interrupt` LangGraph виконує перервану задачу з початку. | Підтвердження покупки не повторить сусідню бронь. |
+| **«Відмовлено» і «невідомо» — різні результати купівлі.** Після тайм-ауту запит не повторюється, а користувача просять перевірити «Мої квитки». | Немає ні подвійної купівлі, ні хибного «не куплено». |
 | **Паралельні броні виконуються по черзі** (lock у контексті запиту), а кошик надсилає фронтенд. | Два виклики не оберуть те саме місце й не перевищать ліміт кошика. |
 | **Пам'ять на сервері** через checkpointer за `thread_id`; модель бачить вікно з 40 останніх повідомлень. | Уточнення використовують попередні результати, а вартість довгого чату обмежена. |
 | **Два сховища стану розмов**: Postgres для тих, хто увійшов, пам'ять процесу для анонімів. Граф той самий, різниться лише checkpointer. | Анонімні розмови не засмічують базу, а чужий `thread_id` з іншого сховища просто не знаходиться. |
@@ -129,6 +135,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | пошук | Усі зупинки поїзда. Рейс знаходиться за номером у результатах пошуку. UI-артефакт: `train_schedule`. |
 | `get_train_carriages(train_number, from_station, to_station, departure_date)` | пошук | Вагони поїзда з цінами, зручностями й вільними місцями на відрізку поїздки. Відповідь бекенду (~45 КБ) стискається приблизно до 1 КБ: вільні місця — діапазонами («1-12, 15»), плюс кількість вільних нижніх. UI-артефакт: `train_carriages`. |
 | `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?, count?, same_compartment?)` | бронювання | Тимчасова бронь місць (потрібен вхід). Модель передає лише побажання й кількість (`count`, «2 нижніх» → 2), а найдешевші місця, що відповідають усім умовам, обирає код у циклі; з `same_compartment` — лише в одному купе (відсіку), а якщо такого немає, нічого не бронює; бронює .NET. Якщо такого місця немає, іншим не підміняє. UI-артефакт: `ticket_reserved`. |
+| `purchase_tickets(seats?, train_number?)` | бронювання | Купівля заброньованих квитків з кошика, усіх або названих (потрібен вхід). Зупиняє граф до рішення людини; бекенд купує однією транзакцією. UI-події: `purchase_confirmation`, `purchase_result`. |
 | `navigate_to(page, section?, train_number?, from_station?, to_station?, departure_date?, carriage_type?, tickets?)` | навігація | Відкриває сторінку сайту: головну (з розділом), результати пошуку, вагони поїзда (з фільтром типу), кошик, мої квитки, профіль. Модель обирає сторінку зі списку, адресу будує код (рейс — тим самим `_find_race`); адмінку чи довільний URL відкрити неможливо. Приватні сторінки для анонімного користувача ведуть на вхід. Даних у чат не показує: «покажи» — картка в чаті, «відкрий / перейди» — сторінка. UI-артефакт: `navigate`. |
 
 Назви станцій розпізнаються українською й англійською, зокрема скорочені («Одеса» → «Odesa-Holovna»). На одруки агент пропонує схожі назви, на неоднозначні — перепитує.
@@ -141,6 +148,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 |---|---|---|
 | `POST` | `/chat` | Надіслати повідомлення й отримати повну відповідь: `{thread_id, answer, steps, usage}`. |
 | `POST` | `/chat/stream` | Те саме потоком Server-Sent Events (використовує веб-чат). |
+| `POST` | `/chat/confirm` | Рішення з картки купівлі: `{thread_id, confirmation_id, action: confirm / cancel, passengers: [{ticket_id, name, surname}], cart}`. Відповідь — той самий потік SSE з місця зупинки. `409` — покупка вже не чекає або обробляється. |
 | `GET` | `/trains/{train_race_id}/carriages?from=&to=` | Свіжий склад поїзда в тому ж форматі, що й подія `train_carriages`, без LLM. Кнопка «Оновити» на картці складу і автооновлення після броні. |
 | `GET` | `/chats` | Збережені чати користувача, від останнього активного (потрібен вхід). |
 | `GET` | `/chats/{id}/messages` | Повідомлення чату з кроками агента і картками (ті самі події, що в SSE). |
@@ -149,7 +157,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `GET` | `/health` | Перевірка, що сервіс живий (Docker healthcheck). |
 | `GET` | `/debug/search-trains`, `/debug/search-trains/compact` | Сира і стиснута відповідь бекенду. Лише з `AGENT_DEBUG_ENDPOINTS=true`. |
 
-Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`. `cart` необов'язковий: це місця з кошика сайту для перевірки ліміту й дублікатів. `page` — шлях сторінки, яку бачить користувач; моделі йде не він, а опис відомої сторінки (довільний текст з адреси в промпт не потрапляє). Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API. Якщо користувач увійшов, перше повідомлення створює чат у його списку (назва — початок повідомлення), а продовжити чат може лише власник (інакше 404). Недійсний чи прострочений токен дає 401, а не анонімний чат.
+Тіло запиту: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place", "ticket"?}], "page": "/…"}`. `cart` необов'язковий: це місця з кошика сайту для перевірки ліміту й дублікатів, а `ticket` (дані броні) — для купівлі. Модель бачить лише поїзд, вагон, місце й ціну. `page` — шлях сторінки, яку бачить користувач; моделі йде не він, а опис відомої сторінки (довільний текст з адреси в промпт не потрапляє). Без `thread_id` починається нова розмова; щоб продовжити її, передайте отриманий `thread_id`. JWT користувача із заголовка `Authorization` передається до .NET API. Якщо користувач увійшов, перше повідомлення створює чат у його списку (назва — початок повідомлення), а продовжити чат може лише власник (інакше 404). Недійсний чи прострочений токен дає 401, а не анонімний чат.
 
 **SSE-події `/chat/stream`:**
 
@@ -160,6 +168,8 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(фі�
 | `tool_result` | `{id, tool, status, preview}` | Інструмент завершився (`success` / `error`). |
 | `train_cards`, `train_schedule`, `train_carriages` | `{id, …}` | Дані для UI з артефакту інструмента. |
 | `ticket_reserved` | `{id, ticket, …}` | Місце заброньовано; `ticket` — у форматі кошика сайту. Кілька місць за один виклик — кілька подій з `id` виду `<tool_call_id>:<номер>`. |
+| `purchase_confirmation` | `{id, tickets, total}` | Граф зупинено: показати картку купівлі. |
+| `purchase_result` | `{id, status, tickets, total}` | Підсумок картки: `purchased` / `cancelled` / `failed` / `unknown`. |
 | `navigate` | `{id, url, label, requires_login}` | Відкрити сторінку сайту; адресу будує код. |
 | `text` | `{delta}` | Наступний шматок тексту відповіді. |
 | `done` | `{usage}` | Кінець: токени (вхідні, кешовані, вихідні) і кількість викликів моделі. |
@@ -288,7 +298,7 @@ tests/                   # pytest; бекенд через httpx.MockTransport, 
 - [ ] Автоочищення давніх анонімних розмов у пам'яті.
 - [ ] Спостережуваність (трейси в Langfuse).
 - [x] Тимчасова резервація місця з чату: квиток потрапляє в кошик сайту.
-- [ ] Купівля квитка з підтвердженням людиною (LangGraph `interrupt`).
+- [x] Купівля квитка з підтвердженням людиною (LangGraph `interrupt`).
 - [ ] Відповіді про правила і FAQ через RAG (повернення, багаж, знижки).
 
 ---
@@ -354,6 +364,9 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 | **Expected failures become text for the model** (unknown station, no trains, backend down), with a hint what to do next. | The model explains the problem or asks the user instead of failing or inventing data. |
 | **Per-request dependencies** (`AgentContext`: backend client, station resolver, user JWT) go through LangGraph `context`, not state. | The model cannot see or change the token; the agent acts with exactly the user's permissions. |
 | **A temporary reservation needs no human confirmation.** It is free, expires by itself and can be cancelled from the cart. | Confirmation belongs to irreversible actions, that is, the purchase. |
+| **Buying takes a button in a card**, using LangGraph `interrupt` / `Command(resume=…)`. Exactly the tickets shown are bought: the proposal comes from the graph state, not the browser. | The model proposes, a human decides, code executes. |
+| **Passenger names bypass the model**: they go from the card into the context of one request and straight to the .NET API. | Neither the LLM provider nor the agent database ever sees them (covered by a test). |
+| **"Refused" and "unknown" are different purchase results.** After a timeout the request is never repeated. | No double purchase and no false "not bought". |
 | **Parallel reservations run one at a time** (a lock in the request context), and the frontend sends the cart. | Two calls cannot pick the same seat or exceed the cart limit. |
 | **Server-side memory** via a checkpointer keyed by `thread_id`; the model sees the last 40 messages. | Follow-ups use earlier tool results, and the cost of a long chat stays bounded. |
 | **Provider-agnostic model** via `init_chat_model("provider:model")`. | Switching OpenAI ↔ Gemini is one environment variable. |
@@ -367,6 +380,7 @@ START → agent ──(tool_calls)──→ tools → agent → … ──(final
 | `get_train_schedule(train_number, from_station, to_station, departure_date)` | search | Full stop list of a train, found by train number in the search results. UI artifact: `train_schedule`. |
 | `get_train_carriages(train_number, from_station, to_station, departure_date)` | search | Carriages with prices, amenities and free places for the passenger's trip. The ~45 KB backend response is compacted to about 1 KB (free places as ranges). UI artifact: `train_carriages`. |
 | `reserve_seat(train_number, from_station, to_station, departure_date, carriage_type?, carriage_class?, berth?, carriage_number?, place?, count?, same_compartment?)` | booking | Temporary reservation of seats (login required). The model passes only the wishes and the number (`count`, "2 lower berths" → 2); code picks the cheapest seats that meet all of them in a loop; with `same_compartment` only within one compartment, otherwise nothing is reserved. .NET reserves them. A missing seat is never replaced with another. UI artifact: `ticket_reserved`. |
+| `purchase_tickets(seats?, train_number?)` | booking | Buys the reserved tickets from the cart, all or the named ones (login required). Pauses the graph until the user decides; the backend buys them in one transaction. |
 | `navigate_to(page, section?, train_number?, from_station?, to_station?, departure_date?, carriage_type?, tickets?)` | navigation | Opens a site page: home (with a section), search results, a train's carriages (with a type filter), the cart, my tickets, profile. The model picks a page from a fixed list and code builds the URL (the race through the same `_find_race`), so it cannot open the admin panel or an arbitrary URL. Private pages send an anonymous user to the login page. It shows no data in the chat: "show" means a chat card, "open / go to" means the page. UI artifact: `navigate`. |
 
 The group (search / navigation / booking / info) colors the UI chip; the tool itself is the subgroup. Station names are resolved from Ukrainian or English, including short forms, with suggestions for typos.
@@ -374,12 +388,13 @@ The group (search / navigation / booking / info) colors the UI chip; the tool it
 ## API
 
 - `POST /chat` returns the full answer.
-- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `navigate`, `text`, `done`, `error`.
+- `POST /chat/stream` streams it as Server-Sent Events: `thread`, `tool_call`, `tool_result`, `train_cards`, `train_schedule`, `train_carriages`, `ticket_reserved`, `purchase_confirmation`, `purchase_result`, `navigate`, `text`, `done`, `error`.
+- `POST /chat/confirm` sends the decision from the purchase card (`confirm` / `cancel` with passenger names) and resumes the paused graph; the response is the same SSE stream.
 - `GET /trains/{train_race_id}/carriages?from=&to=` returns a fresh train composition in the `train_carriages` format, without the LLM: the refresh button on the chat card and the auto-refresh after a reservation use it.
 - `GET /chats`, `GET /chats/{id}/messages`, `PATCH /chats/{id}`, `DELETE /chats/{id}`: the signed-in user's saved chats (list, messages with cards, rename, delete).
 - `GET /health` is the liveness check.
 
-Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place"}], "page": "/…"}`; `cart` is optional and lists the seats in the site's cart; `page` is the path the user is on, and the model gets only a description of a known page. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
+Request body: `{"message": "…", "thread_id": "<uuid> | null", "cart": [{"train_race_id", "carriage", "place", "ticket"?}], "page": "/…"}`; `cart` is optional and lists the seats in the site's cart; `page` is the path the user is on, and the model gets only a description of a known page. The user's JWT is forwarded to the .NET API. Swagger is at `/docs` (`http://localhost:50994/agent/docs` behind nginx). The Ukrainian part has the full tables.
 
 ## Configuration
 
@@ -409,7 +424,7 @@ uv run pytest && uv run ruff check .                        # no network needed
 - Several seats are reserved with separate backend requests, not one transaction: if a seat is taken in between, only part is reserved, and the agent says so.
 - When the LLM provider rate-limits, the user sees a generic error message.
 
-**Next steps:** a clear rate-limit message, evals, Langfuse tracing, ticket purchase with human confirmation, and RAG over the rules and FAQ.
+**Next steps:** a clear rate-limit message, evals, Langfuse tracing, and RAG over the rules and FAQ.
 
 ## Author
 

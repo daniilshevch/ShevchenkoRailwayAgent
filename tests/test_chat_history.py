@@ -187,3 +187,28 @@ def test_history_rebuilds_steps_and_cards() -> None:
 )
 def test_make_title(message: str, title: str) -> None:
     assert make_title(message) == title
+
+
+def test_waiting_purchase_card_survives_reload(repository: ChatRepository) -> None:
+    from test_purchase_tool import BUY, DONE, cart, ticket
+
+    app = create_app(Settings(jwt_secret_key=KEY))
+    model = ScriptedModel(messages=iter([BUY, DONE]), received=[])
+    app.dependency_overrides[get_chat_model] = lambda: model
+    app.dependency_overrides[get_chat_repository] = lambda: repository
+    with TestClient(app) as client:
+        body = {"message": "Купи квитки", "cart": cart(ticket(1, 5))}
+        first = client.post("/chat", json=body, headers=ALICE).json()
+        assert first["confirmation"]["id"] == "buy_1"
+        url = f"/chats/{first['thread_id']}/messages"
+        answer = client.get(url, headers=ALICE).json()[-1]
+        assert answer["steps"][0]["status"] == "waiting"
+        assert [e["event"] for e in answer["events"]] == ["purchase_confirmation"]
+
+        decision = {"thread_id": first["thread_id"], "confirmation_id": "buy_1", "action": "cancel"}
+        assert client.post("/chat/confirm", json=decision, headers=BOB).status_code == 404
+        assert client.post("/chat/confirm", json=decision, headers=ALICE).status_code == 200
+        answer = client.get(url, headers=ALICE).json()[-1]
+        assert [(e["event"], e["data"]["status"]) for e in answer["events"]] == [
+            ("purchase_result", "cancelled")
+        ]
