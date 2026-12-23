@@ -97,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # у Postgres, якщо він налаштований (lifespan замінить "user"); інакше теж у пам'яті.
     app.state.checkpointers = {"anonymous": InMemorySaver(), "user": InMemorySaver()}
     app.state.chat_repository = None
+    app.state.active_decisions = set()  # підтвердження покупок, що виконуються зараз
     app.include_router(health_router)
     app.include_router(chat_router)
     app.include_router(chats_router)

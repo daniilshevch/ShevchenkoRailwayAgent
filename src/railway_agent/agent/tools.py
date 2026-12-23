@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
+from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
 from railway_agent.adapters import (
@@ -43,6 +44,14 @@ from railway_agent.agent.pages import (
     home_url,
     search_url,
     tickets_url,
+)
+from railway_agent.agent.purchase import (
+    CONFIRMATION_EVENT,
+    PurchaseDecision,
+    completion_payload,
+    make_proposal,
+    reservation_expired,
+    result_artifact,
 )
 from railway_agent.agent.seats import (
     SeatWish,
@@ -530,11 +539,12 @@ async def _reserve(
             f"{number}, найімовірніше його щойно зайняли. Запропонуй обрати інше."
         )
 
-    ctx.cart.seats.append(CartSeat(race.train_race_id, number, seat.place))
     args = (full, seat.carriage, reservation, ctx.stations)
+    card = reservation_card(*args)
+    ctx.cart.seats.append(CartSeat(race.train_race_id, number, seat.place, card.ticket))
     return ToolOutput(
         text=compact_reservation(*args).to_llm_json(),
-        ui={"type": "ticket_reserved", **reservation_card(*args).model_dump(mode="json")},
+        ui={"type": "ticket_reserved", **card.model_dump(mode="json")},
     )
 
 
@@ -662,7 +672,8 @@ async def reserve_seat(
 ) -> tuple[str, dict[str, Any] | list[dict[str, Any]] | None]:
     """Тимчасово бронює місця в поїзді й кладе квитки в кошик користувача на сайті.
 
-    Викликай ЛИШЕ коли користувач прямо просить забронювати, зарезервувати або взяти місце.
+    Викликай ЛИШЕ коли користувач прямо просить забронювати, зарезервувати, взяти або купити
+    місце. Якщо просили купити («придбай 2 квитки»), після броні одразу виклич purchase_tickets.
     На питання про вільні місця чи ціни не викликай. Додаткове підтвердження не потрібне:
     бронь безкоштовна і сама спливає за кілька хвилин. Це ще не купівля.
 
@@ -690,6 +701,163 @@ async def reserve_seat(
         count,
         same_compartment,
     )
+    return output.text, output.ui
+
+
+class SeatRef(BaseModel):
+    carriage_number: int = Field(description="Номер вагона")
+    place: int = Field(description="Номер місця")
+
+
+def _describe_seat(seat: CartSeat) -> str:
+    number = ukrainian_train_number(seat.train_race_id.split("_")[0])
+    return f"поїзд {number}, вагон {seat.carriage}, місце {seat.place}"
+
+
+def _select_for_purchase(
+    cart: list[CartSeat], seats: list[SeatRef] | None, train_number: str | None
+) -> list[CartSeat] | ToolOutput:
+    """Які квитки з кошика купувати, або пояснення для моделі."""
+    if not cart:
+        return ToolOutput(
+            "Купувати нічого: кошик порожній. Запропонуй спершу знайти поїзд і забронювати місце."
+        )
+    reserved = [s for s in cart if s.ticket is not None and not reservation_expired(s.ticket)]
+    if not reserved:
+        return ToolOutput(
+            "Купити зараз не можна: місця в кошику лише обрані або їх бронь уже спливла. "
+            "Скажи відкрити кошик і натиснути «Оформити», щоб забронювати їх."
+        )
+    chosen = reserved
+    if train_number is not None:
+        wanted = ukrainian_train_number(train_number.strip().upper())
+        chosen = [
+            s for s in chosen if ukrainian_train_number(s.train_race_id.split("_")[0]) == wanted
+        ]
+    if seats:
+        wanted_seats = {(s.carriage_number, s.place) for s in seats}
+        chosen = [s for s in chosen if (s.carriage, s.place) in wanted_seats]
+        if {(s.carriage, s.place) for s in chosen} != wanted_seats:
+            chosen = []  # частину не знайдено: не купуємо «майже те»
+    if not chosen:
+        available = "; ".join(_describe_seat(s) for s in reserved)
+        return ToolOutput(
+            f"Таких заброньованих квитків у кошику немає. Заброньовано: {available}. "
+            "Якщо користувач просить купити нове місце (інший поїзд, дата чи умови) — спершу "
+            "reserve_seat. Якщо йдеться про квитки з кошика — уточни, які саме купувати."
+        )
+    return chosen
+
+
+async def run_purchase_tickets(
+    ctx: AgentContext,
+    call_id: str,
+    seats: list[SeatRef] | None = None,
+    train_number: str | None = None,
+) -> ToolOutput:
+    """Пропозиція покупки -> зупинка графа -> (після кнопки в картці) купівля в .NET API.
+
+    Функція виконується ДВІЧІ: перший раз зупиняється на interrupt, а після рішення людини
+    LangGraph запускає її з початку. Тому до interrupt немає жодних дій, лише перевірки.
+    """
+    decision = ctx.decision if ctx.decision and ctx.decision.proposal.id == call_id else None
+    if decision is not None:
+        proposal = decision.proposal
+    else:
+        if ctx.token is None:
+            return ToolOutput(
+                "Користувач не увійшов в акаунт, тому купівля неможлива. Попроси його увійти "
+                "на сайті (кнопка входу вгорі) і повторити прохання."
+            )
+        chosen = _select_for_purchase(ctx.cart.seats, seats, train_number)
+        if isinstance(chosen, ToolOutput):
+            return chosen
+        proposal = make_proposal(call_id, [s.ticket for s in chosen], ctx.stations)
+
+    # Тут граф зупиняється, а пропозиція йде в чат карткою. Рішення читаємо з контексту, а не
+    # з результату interrupt: той зберігся б у стані, а в рішенні є імена пасажирів
+    interrupt({"type": CONFIRMATION_EVENT, **proposal.model_dump(mode="json")})
+    if decision is None or not decision.confirmed:
+        return ToolOutput(
+            "Нічого не куплено: користувач скасував покупку. Бронь діє до свого часу, квитки "
+            "лишились у кошику. Коротко підтверди це.",
+            result_artifact("cancelled", proposal),
+        )
+    return await _complete_purchase(ctx, decision)
+
+
+async def _complete_purchase(ctx: AgentContext, decision: PurchaseDecision) -> ToolOutput:
+    proposal = decision.proposal
+    in_cart = {s.ticket.id: s for s in ctx.cart.seats if s.ticket is not None}
+    approved = [in_cart.get(item.ticket_id) for item in proposal.tickets]
+    if any(s is None or reservation_expired(s.ticket) for s in approved):
+        return ToolOutput(
+            "Нічого не куплено: поки користувач підтверджував, бронь спливла або квиток "
+            "прибрали з кошика. Запропонуй забронювати місце ще раз.",
+            result_artifact("failed", proposal),
+        )
+    completions = [
+        completion_payload(seat.ticket, decision.passengers[seat.ticket.id]) for seat in approved
+    ]
+    try:
+        await ctx.backend.complete_tickets(completions, ctx.token)
+    except BackendAuthError:
+        return ToolOutput(
+            "Нічого не куплено: вхід користувача недійсний або прострочений. "
+            "Попроси його увійти на сайті ще раз.",
+            result_artifact("failed", proposal),
+        )
+    except BackendUnavailableError:
+        return ToolOutput(
+            "Результат купівлі НЕВІДОМИЙ: система не дала чіткої відповіді, квитки могли бути "
+            "куплені. Не стверджуй ні того, ні іншого і не повторюй купівлю: попроси перевірити "
+            "«Мої квитки».",
+            result_artifact("unknown", proposal),
+        )
+    except BackendError:
+        return ToolOutput(
+            "Нічого не куплено: система відмовила, найімовірніше бронь одного з квитків "
+            "спливла. Купівля йде однією транзакцією, тож не куплено жодного квитка.",
+            result_artifact("failed", proposal),
+        )
+    ctx.cart.seats[:] = [s for s in ctx.cart.seats if s not in approved]
+    bought = "; ".join(_describe_seat(s) for s in approved)
+    return ToolOutput(
+        f'status "purchased": {bought}. Разом {proposal.total} грн. Квитки — у розділі '
+        "«Мої квитки» і на пошті. Імена пасажирів тобі невідомі, це нормально.",
+        result_artifact("purchased", proposal),
+    )
+
+
+class PurchaseTicketsArgs(BaseModel):
+    seats: list[SeatRef] | None = Field(
+        default=None,
+        description="Які саме місця з кошика купити. Не передавай, якщо користувач просить "
+        "купити квитки без уточнення: тоді купуються всі заброньовані",
+    )
+    train_number: str | None = Field(
+        default=None, description="Номер поїзда, якщо купити треба квитки лише на нього"
+    )
+
+
+@tool("purchase_tickets", args_schema=PurchaseTicketsArgs, response_format="content_and_artifact")
+async def purchase_tickets(
+    runtime: ToolRuntime[AgentContext],
+    seats: list[SeatRef] | None = None,
+    train_number: str | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Купує вже ЗАБРОНЬОВАНІ квитки з кошика після підтвердження користувача.
+
+    Викликай ЛИШЕ коли користувач прямо просить купити, оформити чи оплатити квитки.
+    Інструмент сам показує картку підтвердження: там користувач вводить імена пасажирів
+    і натискає кнопку. Тому НЕ питай дозволу в тексті й не проси імен у чаті.
+    Якщо місце ще не заброньоване, спершу виклич reserve_seat, дочекайся status "reserved"
+    і лише наступним кроком — цей інструмент (не разом в одному кроці).
+
+    Куплено лише тоді, коли результат містить status "purchased". Інакше текст пояснює,
+    що сталося і що робити далі.
+    """
+    output = await run_purchase_tickets(runtime.context, runtime.tool_call_id, seats, train_number)
     return output.text, output.ui
 
 
@@ -835,7 +1003,14 @@ async def navigate_to(
     return output.text, output.ui
 
 
-TOOLS = [search_trains, get_train_schedule, get_train_carriages, reserve_seat, navigate_to]
+TOOLS = [
+    search_trains,
+    get_train_schedule,
+    get_train_carriages,
+    reserve_seat,
+    purchase_tickets,
+    navigate_to,
+]
 
 
 class ToolGroup(StrEnum):
@@ -848,7 +1023,7 @@ class ToolGroup(StrEnum):
 
     SEARCH = "search"  # пошук даних: поїзди, розклад, склад поїзда (вагони й місця)
     NAVIGATION = "navigation"  # перехід на сторінки сайту: пошук, вагони, кошик, квитки
-    BOOKING = "booking"  # тимчасова бронь; далі — мої квитки, повернення
+    BOOKING = "booking"  # бронь і купівля; далі — мої квитки, повернення
     INFO = "info"  # довідка: правила, пільги, багаж (далі — RAG)
 
 
@@ -858,6 +1033,7 @@ TOOL_GROUPS: dict[str, ToolGroup] = {
     get_train_schedule.name: ToolGroup.SEARCH,
     get_train_carriages.name: ToolGroup.SEARCH,
     reserve_seat.name: ToolGroup.BOOKING,
+    purchase_tickets.name: ToolGroup.BOOKING,
     navigate_to.name: ToolGroup.NAVIGATION,
 }
 

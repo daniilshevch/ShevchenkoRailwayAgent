@@ -31,6 +31,9 @@ from railway_agent.backend_client.models import (
 _SEARCH_RESULTS = TypeAdapter(list[TrainRaceSearchResult])
 _SCHEDULE = TypeAdapter(list[TrainStop])
 
+# Купівля довша за решту запитів: .NET API перед відповіддю ще надсилає квитки на пошту
+PURCHASE_TIMEOUT_SECONDS = 60.0
+
 
 def _segment(value: str) -> str:
     """Екранує значення для частини шляху URL (назви станцій ідуть у шлях, а не в query)."""
@@ -144,6 +147,29 @@ class BackendClient:
             },
         )
         return TicketReservation.model_validate(data)
+
+    async def complete_tickets(self, completions: list[dict[str, Any]], token: str) -> None:
+        """Купує заброньовані квитки однією транзакцією: або всі, або жодного.
+
+        BackendError / BackendAuthError — точно нічого не куплено. BackendUnavailableError —
+        НЕВІДОМО: запит міг виконатися, а відповідь загубитися, або впала вже пошта після
+        збереження квитків. Тому автоматично не повторюємо.
+        """
+        try:
+            await self._request(
+                "POST",
+                "/Client-API/CompleteTicketBookingProcessing/Complete-Multiple-Ticket-Bookings-As-Transaction",
+                token=token,
+                json={"ticket_completion_info_list": completions},
+                timeout=PURCHASE_TIMEOUT_SECONDS,
+            )
+        except BackendUnavailableError as error:
+            # Відмову (бронь спливла тощо) .NET API теж віддає як 500, але з цим текстом:
+            # транзакцію відкочено. Виняток — «вже куплено»: це міг бути наш попередній запит
+            text = str(error)
+            if "Ticket bookings transaction failed" in text and "already been booked" not in text:
+                raise BackendError(text) from error
+            raise
 
     async def _get(self, path: str, params: dict[str, str], token: str | None) -> Any:
         return await self._request("GET", path, token=token, params=params)

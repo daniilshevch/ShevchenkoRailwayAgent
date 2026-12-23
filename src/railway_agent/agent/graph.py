@@ -2,6 +2,9 @@
 
     START -> agent --(є tool_calls)--> tools -> agent -> ... --(немає)--> END
 
+Купівля квитків зупиняє граф усередині tools (interrupt, див. agent/purchase.py): стан
+чекає в checkpointer'і, поки людина не натисне кнопку в картці, і граф іде далі з цього місця.
+
 Стан графа — MessagesState: список повідомлень (користувач, модель, результати
 інструментів). Кожен вузол повертає НОВІ повідомлення, а LangGraph дописує їх у стан.
 
@@ -11,7 +14,7 @@ thread_id продовжує той самий стан: клієнт надси
 бачить і попередні репліки, і результати інструментів (тож не шукає повторно).
 
 Написано вручну, а не через готовий create_react_agent: так видно кожен перехід,
-і сюди природно лягають наступні кроки (підтвердження покупки, guardrails).
+і сюди природно лягають наступні кроки (guardrails, моніторинг).
 """
 
 import json
@@ -25,9 +28,11 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
+from langgraph.types import Send
 
 from railway_agent.agent.context import AgentContext
 from railway_agent.agent.prompts import build_system_prompt
+from railway_agent.agent.purchase import describe_cart_seat
 from railway_agent.agent.tools import TOOLS
 
 logger = logging.getLogger(__name__)
@@ -124,25 +129,32 @@ def build_agent_graph(
 
     async def call_model(state: MessagesState, runtime: Runtime[AgentContext]) -> dict:
         # Системний промпт не зберігаємо в стані, а додаємо щоразу: у ньому сьогоднішня дата
-        # і сторінка, на якій зараз користувач
-        page = runtime.context.page if runtime.context else None
-        system = build_system_prompt(page=page)
+        # сторінка, на якій зараз користувач, і його кошик
+        system = build_system_prompt()
+        if ctx := runtime.context:
+            seats = [
+                describe_cart_seat(s.train_race_id, s.carriage, s.place, s.ticket, ctx.stations)
+                for s in ctx.cart.seats
+            ]
+            system = build_system_prompt(page=ctx.page, cart=[seat for seat in seats if seat])
         history = history_for_model(state["messages"])
         response = await model_with_tools.ainvoke([SystemMessage(system), *history])
         if isinstance(response, AIMessage):
             _log_model_call(model_name, system, history, tools_chars, response)
         return {"messages": [response]}
 
-    def route_after_model(state: MessagesState) -> str:
+    def route_after_model(state: MessagesState) -> str | list[Send]:
         last = state["messages"][-1]
         if isinstance(last, AIMessage) and last.tool_calls:
-            return TOOLS_NODE  # модель попросила виклик інструмента
+            # Кожен виклик — окрема задача (Send), усі йдуть паралельно. Після interrupt
+            # LangGraph виконує перервану задачу з початку; якби виклики були однією задачею,
+            # підтвердження покупки вдруге забронювало б місце із сусіднього виклику
+            return [Send(TOOLS_NODE, [{**call, "type": "tool_call"}]) for call in last.tool_calls]
         return END  # модель дала фінальну відповідь
 
     graph = StateGraph(MessagesState, context_schema=AgentContext)
     graph.add_node(AGENT_NODE, call_model)
-    # ToolNode виконує всі tool_calls з останнього повідомлення моделі (паралельно,
-    # якщо їх кілька), підставляє runtime.context і повертає ToolMessage на кожен виклик
+    # ToolNode виконує виклик, підставляє runtime.context і повертає ToolMessage
     graph.add_node(TOOLS_NODE, ToolNode(TOOLS))
 
     graph.add_edge(START, AGENT_NODE)
